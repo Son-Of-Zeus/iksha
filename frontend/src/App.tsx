@@ -1,0 +1,361 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { CalibrationModal } from './components/CalibrationModal'
+import { CandidateBar } from './components/CandidateBar'
+import { DwellKeyboard } from './components/DwellKeyboard'
+import { VocabularyDrawer } from './components/VocabularyDrawer'
+import { useWebGazer } from './hooks/useWebGazer'
+import { expandKeys, speakText, transcribePartner } from './lib/api'
+import { LANGUAGES, QUICK_PHRASES } from './lib/phrases'
+import type { Candidate, LanguageMode } from './lib/types'
+import './App.css'
+
+const VOCAB_KEY = 'iksha.vocabulary'
+
+function loadVocabulary(): string[] {
+  try {
+    const raw = localStorage.getItem(VOCAB_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export default function App() {
+  const [language, setLanguage] = useState<LanguageMode>('hindi')
+  const [partner, setPartner] = useState('')
+  const [alreadySaid, setAlreadySaid] = useState<string[]>([])
+  const [keys, setKeys] = useState('')
+  const [spellMode, setSpellMode] = useState(false)
+  const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [loading, setLoading] = useState(false)
+  const [status, setStatus] = useState('')
+  const [vocabulary, setVocabulary] = useState<string[]>(loadVocabulary)
+  const [vocabOpen, setVocabOpen] = useState(false)
+  const [dwellMs, setDwellMs] = useState(900)
+  const [gazePaused, setGazePaused] = useState(false)
+  const [calibrationOpen, setCalibrationOpen] = useState(false)
+  const [listening, setListening] = useState(false)
+
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const chunksRef = useRef<Blob[]>([])
+  const expandSeq = useRef(0)
+
+  useEffect(() => {
+    localStorage.setItem(VOCAB_KEY, JSON.stringify(vocabulary))
+  }, [vocabulary])
+
+  const runExpand = useCallback(async (sequence: string) => {
+    const trimmed = sequence.trim()
+    if (!trimmed) {
+      setCandidates([])
+      return
+    }
+    const seq = ++expandSeq.current
+    setLoading(true)
+    setStatus('')
+    try {
+      const result = await expandKeys({
+        keys: trimmed,
+        partner,
+        alreadySaid,
+        vocabulary,
+        language,
+      })
+      if (seq !== expandSeq.current) return
+      setCandidates(result.candidates.slice(0, 3))
+      if (result.demo) setStatus('Offline demo candidates. Add SARVAM_API_KEY for live expansions.')
+      else if (result.reranker_fallback) setStatus('Showing generator order because ranking was unavailable.')
+    } catch (error) {
+      if (seq !== expandSeq.current) return
+      setCandidates([])
+      setStatus(error instanceof Error ? error.message : 'Expansion failed')
+    } finally {
+      if (seq === expandSeq.current) setLoading(false)
+    }
+  }, [alreadySaid, language, partner, vocabulary])
+
+  useEffect(() => {
+    if (!keys.trim()) {
+      setCandidates([])
+      return
+    }
+    const handle = window.setTimeout(() => {
+      void runExpand(keys)
+    }, 800)
+    return () => window.clearTimeout(handle)
+  }, [keys, runExpand])
+
+  const speak = useCallback(async (text: string) => {
+    setStatus('Speaking…')
+    try {
+      await speakText(text, language)
+      setAlreadySaid((items) => [...items, text])
+      setKeys('')
+      setCandidates([])
+      setSpellMode(false)
+      setStatus('')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not speak')
+    }
+  }, [language])
+
+  const pickCandidate = useCallback((candidate: Candidate) => {
+    void speak(candidate.native_text || candidate.romanized_text)
+  }, [speak])
+
+  const appendLetter = useCallback((letter: string) => {
+    setKeys((current) => current + letter.toLowerCase())
+  }, [])
+
+  const addSpace = useCallback(() => {
+    setKeys((current) => (current && !current.endsWith(' ') ? current + ' ' : current))
+    setSpellMode(false)
+  }, [])
+
+  const backspace = useCallback(() => {
+    setKeys((current) => current.slice(0, -1))
+  }, [])
+
+  const clearKeys = useCallback(() => {
+    setKeys('')
+    setCandidates([])
+    setSpellMode(false)
+  }, [])
+
+  const startSpellHint = useCallback(() => {
+    setSpellMode(true)
+    setKeys((current) => {
+      if (!current || current.endsWith(' ')) return current
+      return current + ' '
+    })
+  }, [])
+
+  const onDwell = useCallback((id: string) => {
+    if (id.startsWith('key-')) {
+      const value = id.slice(4)
+      if (value.length === 1) appendLetter(value)
+      else if (value === 'space') addSpace()
+      else if (value === 'backspace') backspace()
+      else if (value === 'clear') clearKeys()
+      else if (value === 'spell') startSpellHint()
+      else if (value === 'expand') void runExpand(keys)
+      return
+    }
+    if (id.startsWith('candidate-')) {
+      const index = Number(id.slice('candidate-'.length)) - 1
+      const candidate = candidates[index]
+      if (candidate) pickCandidate(candidate)
+      return
+    }
+    if (id.startsWith('quick-')) {
+      const phrase = QUICK_PHRASES[language].find((item) => item.id === id.slice('quick-'.length))
+      if (phrase) void speak(phrase.native)
+    }
+  }, [addSpace, appendLetter, backspace, candidates, clearKeys, keys, language, pickCandidate, runExpand, speak, startSpellHint])
+
+  const gaze = useWebGazer({
+    dwellMs,
+    enabled: !gazePaused && !calibrationOpen,
+    onDwell,
+  })
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        clearKeys()
+        return
+      }
+      if (event.key === 'Backspace') {
+        event.preventDefault()
+        backspace()
+        return
+      }
+      if (event.key === ' ') {
+        event.preventDefault()
+        addSpace()
+        return
+      }
+      if (event.key === '1' || event.key === '2' || event.key === '3') {
+        const candidate = candidates[Number(event.key) - 1]
+        if (candidate) {
+          event.preventDefault()
+          pickCandidate(candidate)
+        }
+        return
+      }
+      if (/^[a-zA-Z]$/.test(event.key)) {
+        event.preventDefault()
+        appendLetter(event.key)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [addSpace, appendLetter, backspace, candidates, clearKeys, pickCandidate])
+
+  const toggleListen = async () => {
+    if (listening) {
+      recorderRef.current?.stop()
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const recorder = new MediaRecorder(stream)
+      chunksRef.current = []
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data)
+      }
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop())
+        setListening(false)
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' })
+        setStatus('Transcribing partner…')
+        void transcribePartner(blob)
+          .then((result) => {
+            setPartner(result.transcript)
+            setStatus('')
+          })
+          .catch((error: unknown) => {
+            setStatus(error instanceof Error ? error.message : 'Transcription failed')
+          })
+      }
+      recorderRef.current = recorder
+      recorder.start()
+      setListening(true)
+      setStatus('Listening to partner… press again to stop.')
+    } catch {
+      setStatus('Microphone permission is needed for push-to-listen.')
+    }
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div>
+          <p className="eyebrow">Eye-gaze communicator</p>
+          <h1>Iksha</h1>
+        </div>
+        <div className="header-actions">
+          <label className="dwell-control">
+            Dwell {dwellMs} ms
+            <input
+              type="range"
+              min={600}
+              max={1500}
+              step={50}
+              value={dwellMs}
+              onChange={(event) => setDwellMs(Number(event.target.value))}
+            />
+          </label>
+          <button type="button" onClick={() => setGazePaused((value) => !value)}>
+            {gazePaused ? 'Resume gaze' : 'Pause gaze'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCalibrationOpen(true)
+              gaze.setCalibrating(true)
+            }}
+          >
+            Recalibrate
+          </button>
+        </div>
+      </header>
+
+      <section className="context">
+        <button
+          type="button"
+          className={'mic' + (listening ? ' live' : '')}
+          onClick={() => void toggleListen()}
+        >
+          {listening ? 'Stop listening' : 'Push to listen'}
+        </button>
+        <label className="partner-field">
+          Partner
+          <input
+            value={partner}
+            onChange={(event) => setPartner(event.target.value)}
+            placeholder="What the other person said"
+          />
+        </label>
+        <label className="language-field">
+          Language
+          <select value={language} onChange={(event) => setLanguage(event.target.value as LanguageMode)}>
+            {LANGUAGES.map((item) => (
+              <option key={item.id} value={item.id}>{item.label}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" onClick={() => setVocabOpen(true)}>Personal vocabulary</button>
+      </section>
+
+      <section className="said">
+        <div>
+          <span className="keys-label">Already said</span>
+          <p>{alreadySaid.length ? alreadySaid.join(' · ') : 'Nothing spoken yet'}</p>
+        </div>
+        <button type="button" onClick={() => setAlreadySaid([])}>Reset turn</button>
+      </section>
+
+      {status && <p className="status" role="status">{status}</p>}
+      {gaze.error && <p className="status" role="status">{gaze.error}</p>}
+
+      <CandidateBar candidates={candidates} loading={loading} target={gaze.target} onPick={pickCandidate} />
+
+      <section className="quick" aria-label="Quick phrases">
+        {QUICK_PHRASES[language].map((phrase) => {
+          const id = 'quick-' + phrase.id
+          const progress = gaze.target?.id === id ? gaze.target.progress : 0
+          return (
+            <button
+              key={phrase.id}
+              type="button"
+              className="quick-btn"
+              data-gaze-id={id}
+              onClick={() => void speak(phrase.native)}
+            >
+              <span className="dwell-fill" style={{ transform: 'scaleX(' + progress + ')' }} />
+              <strong>{phrase.native}</strong>
+              <span>{phrase.roman}</span>
+            </button>
+          )
+        })}
+      </section>
+
+      <DwellKeyboard
+        keys={keys}
+        spellMode={spellMode}
+        target={gaze.target}
+        onLetter={appendLetter}
+        onSpace={addSpace}
+        onBackspace={backspace}
+        onClear={clearKeys}
+        onSpellHint={startSpellHint}
+        onExpand={() => void runExpand(keys)}
+      />
+
+      <VocabularyDrawer
+        open={vocabOpen}
+        words={vocabulary}
+        onClose={() => setVocabOpen(false)}
+        onChange={setVocabulary}
+      />
+
+      <CalibrationModal
+        open={calibrationOpen}
+        onRecord={gaze.recordCalibrationPoint}
+        onReset={gaze.resetCalibration}
+        onClose={() => {
+          setCalibrationOpen(false)
+          gaze.setCalibrating(false)
+        }}
+      />
+    </div>
+  )
+}
