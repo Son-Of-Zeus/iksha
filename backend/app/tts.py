@@ -10,10 +10,7 @@ from sarvamai import AsyncSarvamAI
 
 from .config import Settings, get_settings
 from .errors import ConfigError, UpstreamError
-from .models import LANGUAGE_TO_TTS
-
-def language_code_for(language: str) -> str:
-    return LANGUAGE_TO_TTS.get(language, "en-IN")
+from .languages import language_code_for
 
 
 async def synthesize_speech(

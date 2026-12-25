@@ -15,6 +15,7 @@ from sarvamai import AsyncSarvamAI
 
 from ..config import Settings, get_settings
 from ..errors import ConfigError, UpstreamError
+from ..languages import prompt_language_description
 from .base import ExpansionContext, ExpansionProvider, GeneratedCandidate
 
 MODEL = "sarvam-105b-conversations"
@@ -32,10 +33,16 @@ Return ONLY a JSON object with this shape:
 
 Produce 8 to 10 diverse, natural candidates that fit the conversation.
 - native_text: the sentence in the script the user would want spoken.
-  Hindi and Hinglish: Devanagari (Hinglish may mix common English words in Latin script).
-  Tamil and Tanglish: Tamil script (Tanglish may mix common English words in Latin script).
+  Hindi, Hinglish and Marathi: Devanagari.
+  Tamil and Tanglish: Tamil script.
+  Telugu: Telugu script. Kannada: Kannada script. Malayalam: Malayalam script.
+  Bengali: Bengali script. Gujarati: Gujarati script. Punjabi: Gurmukhi script.
+  Odia: Odia script.
   English: Latin script.
-- romanized_text: the same sentence in lowercase Latin romanization, words separated by spaces.
+  Any Indian language may mix common English words; keep those English words in Latin script
+  (for example Hinglish, Tanglish, Tenglish, Kanglish, Manglish, Bonglish).
+- romanized_text: the same sentence in lowercase Latin romanization (plain a-z letters,
+  no diacritics), words separated by spaces. Romanize every word, including native-script words.
 - english_gloss: short English meaning.
 
 Use Partner, Already said, Vocabulary, and Language.
@@ -110,7 +117,7 @@ def _format_user(context: ExpansionContext) -> str:
     vocab = ", ".join(v.strip() for v in context.vocabulary if v.strip()) or "(none)"
     partner = context.partner.strip() or "(none)"
     return (
-        f"Language: {context.language}\n"
+        f"Language: {prompt_language_description(context.language)}\n"
         f"Partner: {partner}\n"
         f"Already said: {already}\n"
         f"Vocabulary: {vocab}\n"

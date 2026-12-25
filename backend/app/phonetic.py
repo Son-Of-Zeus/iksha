@@ -19,10 +19,25 @@ are folded into phonetic classes before matching:
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 _WORD_RE = re.compile(r"[A-Za-z]+")
+
+# Romanizations of Indian languages sometimes carry diacritics (paani vs pānī,
+# ā/ī/ū, ṭ/ḍ/ṇ/ś/ṣ). Fold them to plain ASCII before tokenizing so every
+# language is matched the same way.
+_SPECIAL_FOLD = str.maketrans({
+    "ḷ": "l", "ḻ": "l", "ṛ": "r", "ṅ": "n", "ñ": "n", "ṇ": "n", "ṉ": "n",
+    "ṭ": "t", "ḍ": "d", "ś": "sh", "ṣ": "sh", "ḥ": "h", "ṁ": "m", "ṃ": "m",
+})
+
+
+def fold_romanization(text: str) -> str:
+    lowered = (text or "").lower().translate(_SPECIAL_FOLD)
+    decomposed = unicodedata.normalize("NFKD", lowered)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 # Longer sequences first so digraphs win over single letters.
 _DIGRAPHS: tuple[tuple[str, str], ...] = (
@@ -76,16 +91,16 @@ class FilterResult:
 
 
 def tokenize_keys(keys: str) -> list[str]:
-    return [tok.lower() for tok in _WORD_RE.findall(keys or "")]
+    return _WORD_RE.findall(fold_romanization(keys))
 
 
 def tokenize_words(text: str) -> list[str]:
-    return [tok.lower() for tok in _WORD_RE.findall(text or "")]
+    return _WORD_RE.findall(fold_romanization(text))
 
 
 def phonetic_skeleton(word: str) -> str:
     """Fold a romanized word into a fuzzy Indic phonetic skeleton."""
-    letters = "".join(_WORD_RE.findall(word.lower()))
+    letters = "".join(_WORD_RE.findall(fold_romanization(word)))
     out: list[str] = []
     i = 0
     while i < len(letters):

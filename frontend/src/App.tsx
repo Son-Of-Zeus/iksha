@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { CalibrationModal } from './components/CalibrationModal'
 import { CandidateBar } from './components/CandidateBar'
 import { DwellKeyboard } from './components/DwellKeyboard'
+import { LanguagePicker } from './components/LanguagePicker'
 import { VocabularyDrawer } from './components/VocabularyDrawer'
 import { useWebGazer } from './hooks/useWebGazer'
 import { expandKeys, speakText, transcribePartner } from './lib/api'
-import { LANGUAGES, QUICK_PHRASES } from './lib/phrases'
+import { LANGUAGES, QUICK_PHRASES, languageOption } from './lib/phrases'
 import type { Candidate, LanguageMode } from './lib/types'
 import './App.css'
 
@@ -39,6 +40,7 @@ export default function App() {
   const [gazePaused, setGazePaused] = useState(false)
   const [calibrationOpen, setCalibrationOpen] = useState(false)
   const [listening, setListening] = useState(false)
+  const [languageOpen, setLanguageOpen] = useState(false)
 
   const recorderRef = useRef<MediaRecorder | null>(null)
   const listenInProgress = useRef(false)
@@ -149,11 +151,32 @@ export default function App() {
       if (candidate) pickCandidate(candidate)
       return
     }
+    if (languageOpenRef.current && !id.startsWith('lang-')) return
+    if (id === 'lang-open') {
+      setLanguageOpen(true)
+      return
+    }
+    if (id === 'lang-close') {
+      setLanguageOpen(false)
+      return
+    }
+    if (id.startsWith('lang-')) {
+      const next = LANGUAGES.find((item) => item.id === id.slice('lang-'.length))
+      if (next) {
+        setLanguage(next.id)
+        setLanguageOpen(false)
+      }
+      return
+    }
     if (id.startsWith('quick-')) {
       const phrase = QUICK_PHRASES[language].find((item) => item.id === id.slice('quick-'.length))
       if (phrase) void speak(phrase.native)
     }
   }, [addSpace, appendLetter, backspace, candidates, clearKeys, keys, language, pickCandidate, runExpand, speak, startSpellHint])
+
+  // While the language picker is open, ignore dwells on anything behind it.
+  const languageOpenRef = useRef(languageOpen)
+  languageOpenRef.current = languageOpen
 
   const gaze = useWebGazer({
     dwellMs,
@@ -164,11 +187,16 @@ export default function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target
+      if (languageOpenRef.current && event.key !== 'Escape') return
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
         return
       }
       if (event.key === 'Escape') {
         event.preventDefault()
+        if (languageOpenRef.current) {
+          setLanguageOpen(false)
+          return
+        }
         clearKeys()
         return
       }
@@ -311,14 +339,25 @@ export default function App() {
             placeholder="What the other person said"
           />
         </label>
-        <label className="language-field">
-          Language
-          <select value={language} onChange={(event) => setLanguage(event.target.value as LanguageMode)}>
-            {LANGUAGES.map((item) => (
-              <option key={item.id} value={item.id}>{item.label}</option>
-            ))}
-          </select>
-        </label>
+        <div className="language-field">
+          <span>Language</span>
+          <button
+            type="button"
+            className="language-button"
+            data-gaze-id="lang-open"
+            aria-haspopup="dialog"
+            aria-expanded={languageOpen}
+            onClick={() => setLanguageOpen(true)}
+          >
+            <span
+              className="dwell-fill"
+              style={{ transform: 'scaleX(' + (gaze.target?.id === 'lang-open' ? gaze.target.progress : 0) + ')' }}
+            />
+            <strong lang={languageOption(language).code}>{languageOption(language).native}</strong>
+            <span>{languageOption(language).label}</span>
+            <span className="language-change">Change</span>
+          </button>
+        </div>
         <button type="button" onClick={() => setVocabOpen(true)}>Personal vocabulary</button>
       </section>
 
@@ -372,6 +411,17 @@ export default function App() {
         words={vocabulary}
         onClose={() => setVocabOpen(false)}
         onChange={setVocabulary}
+      />
+
+      <LanguagePicker
+        open={languageOpen}
+        language={language}
+        target={gaze.target}
+        onSelect={(next) => {
+          setLanguage(next)
+          setLanguageOpen(false)
+        }}
+        onClose={() => setLanguageOpen(false)}
       />
 
       <CalibrationModal

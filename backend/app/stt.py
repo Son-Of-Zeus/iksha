@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from .config import Settings, get_settings
 from .errors import ConfigError, UpstreamError
+from .languages import normalize_stt_language_code
 from .models import SttResponse
 
 STT_MODEL = "saaras:v4"
@@ -42,7 +43,7 @@ async def transcribe_audio(
     fields = {
         "model": STT_MODEL,
         "mode": "transcribe",
-        "language_code": language_code or "unknown",
+        "language_code": normalize_stt_language_code(language_code),
     }
     # MediaRecorder may include a codecs parameter. Let Sarvam detect the codec.
     mime_type = (content_type or "").partition(";")[0].strip().lower() or None

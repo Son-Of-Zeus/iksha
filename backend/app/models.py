@@ -6,15 +6,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-LanguageMode = Literal["hindi", "tamil", "english", "hinglish", "tanglish"]
+from .languages import LANGUAGE_TO_TTS, LanguageMode
 
-LANGUAGE_TO_TTS: dict[str, str] = {
-    "hindi": "hi-IN",
-    "hinglish": "hi-IN",
-    "tamil": "ta-IN",
-    "tanglish": "ta-IN",
-    "english": "en-IN",
-}
+__all__ = ["LANGUAGE_TO_TTS", "LanguageMode"]
 
 
 class HealthResponse(BaseModel):

@@ -1,6 +1,6 @@
 # Iksha
 
-Iksha is an Indian-language and English eye-gaze AAC communicator. A person gaze-types short romanized initials on a 26-key keyboard. Iksha expands those keys into full sentences in Hindi, Tamil, English, Hinglish, or Tanglish, ranks the best matches, and speaks the chosen sentence aloud.
+Iksha is an Indian-language and English eye-gaze AAC communicator. A person gaze-types short romanized initials on a 26-key keyboard. Iksha expands those keys into full sentences in 10 Indian languages plus English, ranks the best matches, and speaks the chosen sentence aloud.
 
 Track: Open Initiative, Sarvam Year-End Hackathon.
 
@@ -32,6 +32,27 @@ Personal vocabulary + Already said -------------+
 ```
 
 The expansion step sits behind an `ExpansionProvider` interface so a later `sarvam-30b` LoRA provider can be added without changing the routes.
+
+
+## Languages
+
+The language button opens a gaze-friendly grid. Supported languages:
+
+| Language | Native name | Sarvam code | Code-mixed hint |
+| --- | --- | --- | --- |
+| Hindi | हिन्दी | `hi-IN` | Hinglish (also a separate mode) |
+| Tamil | தமிழ் | `ta-IN` | Tanglish (also a separate mode) |
+| Telugu | తెలుగు | `te-IN` | Tenglish |
+| Kannada | ಕನ್ನಡ | `kn-IN` | Kanglish |
+| Malayalam | മലയാളം | `ml-IN` | Manglish |
+| Bengali | বাংলা | `bn-IN` | Bonglish |
+| Marathi | मराठी | `mr-IN` | Minglish |
+| Gujarati | ગુજરાતી | `gu-IN` | Gujlish |
+| Punjabi | ਪੰਜਾਬੀ | `pa-IN` | Punglish |
+| Odia | ଓଡ଼ିଆ | `od-IN` | |
+| English | English | `en-IN` | |
+
+Sarvam uses `od-IN` for Odia. If `POST /api/stt` receives `or-IN`, it is mapped to `od-IN`. When no `language_code` is sent, Saaras auto-detects the partner's language (`unknown`).
 
 ## Local setup
 

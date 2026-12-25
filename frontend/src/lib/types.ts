@@ -1,4 +1,25 @@
-export type LanguageMode = 'hindi' | 'tamil' | 'english' | 'hinglish' | 'tanglish'
+export type LanguageMode =
+  | 'hindi'
+  | 'hinglish'
+  | 'tamil'
+  | 'tanglish'
+  | 'telugu'
+  | 'kannada'
+  | 'malayalam'
+  | 'bengali'
+  | 'marathi'
+  | 'gujarati'
+  | 'punjabi'
+  | 'odia'
+  | 'english'
+
+export interface LanguageOption {
+  id: LanguageMode
+  label: string
+  native: string
+  code: string
+  hint?: string
+}
 
 export interface Candidate {
   native_text: string
