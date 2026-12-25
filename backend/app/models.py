@@ -20,7 +20,6 @@ LANGUAGE_TO_TTS: dict[str, str] = {
 class HealthResponse(BaseModel):
     status: str
     api_key_configured: bool
-    demo_mode: bool
     expansion_provider: str
     tts_configured: bool
     message: str
@@ -28,6 +27,7 @@ class HealthResponse(BaseModel):
 
 class SttResponse(BaseModel):
     transcript: str
+    request_id: str | None = None
     language_code: str | None = None
     language_probability: float | None = None
 
@@ -51,10 +51,8 @@ class Candidate(BaseModel):
 class ExpandResponse(BaseModel):
     candidates: list[Candidate]
     provider: str
-    reranker: Literal["prism", "generator_order", "skipped"]
-    reranker_fallback: bool = False
+    reranker: Literal["prism", "skipped"]
     filter_fallback: bool = False
-    demo: bool = False
 
 
 class TtsRequest(BaseModel):

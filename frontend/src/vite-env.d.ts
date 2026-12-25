@@ -23,7 +23,12 @@ declare module 'webgazer' {
     removeMouseEventListeners: () => WebGazer
     recordScreenPosition: (x: number, y: number, eventType?: string) => void
     clearData: () => Promise<void>
-    params: { faceMeshSolutionPath: string }
+    params: {
+      faceMeshSolutionPath: string
+      videoElementId: string
+      videoContainerId: string
+      gazeDotId: string
+    }
   }
 
   const webgazer: WebGazer

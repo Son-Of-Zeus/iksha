@@ -19,10 +19,6 @@ load_dotenv(_REPO_DIR / ".env", override=False)
 load_dotenv(_BACKEND_DIR / ".env", override=False)
 
 
-def _truthy(value: str | None) -> bool:
-    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
-
-
 def _split_origins(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
@@ -34,7 +30,6 @@ class Settings:
     sarvam_tts_speaker: str
     expansion_provider: str
     cors_origins: list[str]
-    demo_mode: bool
     sarvam_base_url: str
 
     @property
@@ -52,6 +47,5 @@ def get_settings() -> Settings:
         cors_origins=_split_origins(
             os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
         ),
-        demo_mode=_truthy(os.getenv("DEMO_MODE")),
         sarvam_base_url=os.getenv("SARVAM_BASE_URL", "https://api.sarvam.ai").rstrip("/"),
     )

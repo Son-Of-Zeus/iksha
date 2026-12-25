@@ -9,11 +9,12 @@ every option and generates no text. The UI shows only the top 3.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from sarvamai import AsyncSarvamAI
 
 from .config import Settings, get_settings
+from .errors import ConfigError, UpstreamError
 from .providers.base import ExpansionContext
 
 TOP_K = 3
@@ -23,8 +24,7 @@ QUESTION_ID = "best_expansion"
 @dataclass
 class RerankResult:
     candidates: list[dict]
-    reranker: str
-    reranker_fallback: bool
+    reranker: Literal["prism", "skipped"]
 
 
 def _candidate_description(candidate: dict) -> str:
@@ -35,23 +35,13 @@ def _candidate_description(candidate: dict) -> str:
     return " | ".join(parts) or "candidate"
 
 
-def select_top(candidates: list[dict], probabilities: dict[str, float] | None, limit: int = TOP_K) -> list[dict]:
-    """Sort by Prism probability when available and keep at most limit candidates."""
-    ranked = [dict(c) for c in candidates]
-    if probabilities:
-        def prob(item: dict) -> float:
-            option_id = str(item.get("_option_id") or "")
-            return float(probabilities.get(option_id, 0.0))
-
-        ranked.sort(key=prob, reverse=True)
-        for item in ranked:
-            option_id = str(item.get("_option_id") or "")
-            if option_id in probabilities:
-                item["confidence"] = float(probabilities[option_id])
-    trimmed = ranked[:limit]
-    for item in trimmed:
-        item.pop("_option_id", None)
-    return trimmed
+def select_top(candidates: list[dict], probabilities: dict[str, float], limit: int = TOP_K) -> list[dict]:
+    """Sort by Prism probability and keep at most limit candidates."""
+    ranked = sorted(candidates, key=lambda item: probabilities[item["_option_id"]], reverse=True)
+    top = [dict(item) for item in ranked[:limit]]
+    for item in top:
+        item["confidence"] = probabilities[item.pop("_option_id")]
+    return top
 
 
 async def rerank_candidates(
@@ -66,15 +56,10 @@ async def rerank_candidates(
     if len(working) < 2:
         for item in working:
             item.pop("_option_id", None)
-        return RerankResult(candidates=working[:TOP_K], reranker="skipped", reranker_fallback=False)
+        return RerankResult(candidates=working, reranker="skipped")
 
     if not settings.api_key_configured:
-        # Demo mode has no Prism call. Keep generator/filter order and mark fallback.
-        return RerankResult(
-            candidates=select_top(working, None),
-            reranker="generator_order",
-            reranker_fallback=True,
-        )
+        raise ConfigError("SARVAM_API_KEY is not configured. Add it to .env.")
 
     criteria: dict[str, str] = {}
     for index, item in enumerate(working):
@@ -108,20 +93,16 @@ async def rerank_candidates(
             state=state,
             questions=questions,
         )
+    except Exception as exc:
+        raise UpstreamError("Sarvam Prism could not rank the suggestions. Try again.") from exc
+
+    try:
         answer = response.answers[QUESTION_ID]
-        probabilities = dict(answer.probabilities)
-        if not probabilities:
-            raise ValueError("Prism returned no probabilities")
-        return RerankResult(
-            candidates=select_top(working, probabilities),
-            reranker="prism",
-            reranker_fallback=False,
-        )
-    except Exception:
-        for item in working:
-            item.pop("_option_id", None)
-        return RerankResult(
-            candidates=select_top(working, None),
-            reranker="generator_order",
-            reranker_fallback=True,
-        )
+        probabilities = {option: float(value) for option, value in answer.probabilities.items()}
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise UpstreamError("Sarvam Prism returned invalid ranking probabilities.") from exc
+    if probabilities.keys() != criteria.keys() or any(
+        not 0 <= value <= 1 for value in probabilities.values()
+    ):
+        raise UpstreamError("Sarvam Prism returned invalid ranking probabilities.")
+    return RerankResult(candidates=select_top(working, probabilities), reranker="prism")

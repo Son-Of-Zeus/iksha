@@ -213,8 +213,7 @@ def filter_candidates(keys: str, candidates: list[dict]) -> tuple[list[dict], bo
     scored: list[dict] = []
     survivors: list[dict] = []
     for candidate in candidates:
-        romanized = candidate.get("romanized_text") or candidate.get("native_text") or ""
-        result = match_keys(keys, str(romanized))
+        result = match_keys(keys, candidate["romanized_text"])
         item = dict(candidate)
         item["filter_score"] = result.score
         item["_passed"] = result.passed

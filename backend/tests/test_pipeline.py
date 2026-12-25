@@ -7,9 +7,11 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
+from app.errors import UpstreamError
 from app.phonetic import match_keys, phonetic_skeleton
 from app.prism_reranker import rerank_candidates, select_top
 from app.providers.base import ExpansionContext, GeneratedCandidate
+from app.providers.sarvam_105b import parse_candidates
 
 
 def test_hindi_initials_match_mujhe_paani_chahiye() -> None:
@@ -101,7 +103,6 @@ async def test_prism_sorts_and_truncates_to_top_3(monkeypatch: pytest.MonkeyPatc
     result = await rerank_candidates(context, _five_candidates(), settings=get_settings(), client=client)
 
     assert result.reranker == "prism"
-    assert result.reranker_fallback is False
     assert [c["native_text"] for c in result.candidates] == ["two", "four", "five"]
     assert len(result.candidates) == 3
     assert "one" not in [c["native_text"] for c in result.candidates]
@@ -110,6 +111,25 @@ async def test_prism_sorts_and_truncates_to_top_3(monkeypatch: pytest.MonkeyPatc
     assert call["model"] == "sarvam-prism"
     assert call["questions"]["best_expansion"]["type"] == "choice"
     assert set(call["state"]) == {"partner", "already_said", "keys", "vocabulary", "language"}
+
+
+@pytest.mark.asyncio
+async def test_prism_rejects_missing_probabilities(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SARVAM_API_KEY", "test-key-not-real")
+    with pytest.raises(UpstreamError, match="invalid ranking probabilities"):
+        await rerank_candidates(
+            ExpansionContext(keys="o", language="english"),
+            _five_candidates(),
+            client=_Client({"c0": 1.0}),
+        )
+
+
+def test_candidate_parser_keeps_complete_rows_with_legacy_names() -> None:
+    result = parse_candidates(
+        'Text before {"sentences":[{"native":"Hello","romanized":"hello"},'
+        '{"native":"Missing romanized text"},{"romanized":"missing native text"}]}'
+    )
+    assert result == [GeneratedCandidate("Hello", "hello", "")]
 
 
 def test_select_top_drops_bottom_two() -> None:
@@ -148,13 +168,11 @@ def test_health_endpoint() -> None:
     body = response.json()
     assert body["status"] == "ok"
     assert "api_key_configured" in body
-    assert "demo_mode" in body
     assert "message" in body
 
 
-def test_expand_missing_key_without_demo(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
-    monkeypatch.setenv("DEMO_MODE", "false")
+def test_expand_missing_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SARVAM_API_KEY", "")
     from app.main import app
 
     client = TestClient(app)
@@ -165,7 +183,6 @@ def test_expand_missing_key_without_demo(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_expand_route_mocked_returns_top_3(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SARVAM_API_KEY", "test-key-not-real")
-    monkeypatch.setenv("DEMO_MODE", "false")
 
     generated = [
         GeneratedCandidate("मुझे पानी चाहिए", "mujhe paani chahiye", "I want water"),
@@ -186,7 +203,7 @@ def test_expand_route_mocked_returns_top_3(monkeypatch: pytest.MonkeyPatch) -> N
         ordered = list(reversed(candidates))
         for index, item in enumerate(ordered):
             item["confidence"] = round(0.9 - index * 0.1, 2)
-        return RerankResult(candidates=ordered[:3], reranker="prism", reranker_fallback=False)
+        return RerankResult(candidates=ordered[:3], reranker="prism")
 
     monkeypatch.setattr(
         "app.providers.sarvam_105b.HostedSarvam105BProvider.generate_candidates",
@@ -216,14 +233,15 @@ def test_expand_route_mocked_returns_top_3(monkeypatch: pytest.MonkeyPatch) -> N
     assert "please open the window" not in romanized
 
 
-def test_expand_demo_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
-    monkeypatch.setenv("DEMO_MODE", "true")
+def test_speech_routes_require_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SARVAM_API_KEY", "")
     from app.main import app
 
     client = TestClient(app)
-    response = client.post("/api/expand", json={"keys": "m p c", "language": "hindi"})
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["demo"] is True
-    assert 1 <= len(body["candidates"]) <= 3
+    responses = [
+        client.post("/api/stt", files={"file": ("clip.webm", b"audio", "audio/webm")}),
+        client.post("/api/tts", json={"text": "Hello", "language": "english"}),
+    ]
+    for response in responses:
+        assert response.status_code == 503
+        assert "SARVAM_API_KEY" in response.json()["detail"]

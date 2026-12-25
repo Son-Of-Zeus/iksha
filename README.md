@@ -63,7 +63,7 @@ npm run dev
 
 Open http://localhost:5173. The Vite dev server proxies `/api` to http://localhost:8000.
 
-If `SARVAM_API_KEY` is missing, live routes return HTTP 503. Set `DEMO_MODE=true` only when you want offline demo candidates without calling Sarvam.
+If `SARVAM_API_KEY` is missing, Sarvam routes return HTTP 503.
 
 ## Keyboard
 
@@ -87,7 +87,7 @@ npm run build
 ## API
 
 - `GET /api/health`
-- `POST /api/stt` multipart audio -> Saaras `POST https://api.sarvam.ai/speech-to-text`
+- `POST /api/stt` accepts a multipart `file` and an optional `language_code`. It calls Saaras v4 in transcribe mode and returns the transcript, request ID, and detected language details. The REST limit is 30 seconds. [Sarvam STT API reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe)
 - `POST /api/expand` -> `POST https://api.sarvam.ai/v2/chat/completions` then `POST https://api.sarvam.ai/v2/systemone`
 - `POST /api/tts` -> `POST https://api.sarvam.ai/text-to-speech`
 

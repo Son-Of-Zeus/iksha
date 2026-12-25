@@ -11,10 +11,15 @@ export interface Candidate {
 export interface ExpandResponse {
   candidates: Candidate[]
   provider: string
-  reranker: 'prism' | 'generator_order' | 'skipped'
-  reranker_fallback: boolean
+  reranker: 'prism' | 'skipped'
   filter_fallback: boolean
-  demo: boolean
+}
+
+export interface SttResponse {
+  transcript: string
+  request_id: string | null
+  language_code: string | null
+  language_probability: number | null
 }
 
 export interface QuickPhrase {

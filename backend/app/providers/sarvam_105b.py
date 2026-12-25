@@ -150,55 +150,14 @@ def parse_candidates(text: str) -> list[GeneratedCandidate]:
         native = str(row.get("native_text") or row.get("native") or "").strip()
         roman = str(row.get("romanized_text") or row.get("romanized") or "").strip()
         gloss = str(row.get("english_gloss") or row.get("english") or "").strip()
-        if not native and not roman:
+        if not native or not roman:
             continue
-        if not native:
-            native = roman
-        if not roman:
-            roman = native
         key = native.casefold()
         if key in seen:
             continue
         seen.add(key)
         out.append(GeneratedCandidate(native_text=native, romanized_text=roman, english_gloss=gloss))
     return out
-
-
-def demo_candidates(context: ExpansionContext) -> list[GeneratedCandidate]:
-    """Deterministic offline candidates used only when DEMO_MODE=true and no API key is set."""
-    language = context.language
-    bank: dict[str, list[GeneratedCandidate]] = {
-        "hindi": [
-            GeneratedCandidate("मुझे पानी चाहिए", "mujhe paani chahiye", "I want water"),
-            GeneratedCandidate("मुझे पानी दो", "mujhe paani do", "Give me water"),
-            GeneratedCandidate("मुझे फल चाहिए", "mujhe phal chahiye", "I want fruit"),
-            GeneratedCandidate("मैं पानी चाहती हूँ", "main paani chahti hoon", "I want water"),
-            GeneratedCandidate("मुझे मदद चाहिए", "mujhe madad chahiye", "I need help"),
-        ],
-        "hinglish": [
-            GeneratedCandidate("मुझे पानी चाहिए", "mujhe paani chahiye", "I want water"),
-            GeneratedCandidate("मुझे water चाहिए", "mujhe water chahiye", "I want water"),
-            GeneratedCandidate("मुझे help चाहिए", "mujhe help chahiye", "I need help"),
-        ],
-        "tamil": [
-            GeneratedCandidate("எனக்கு தண்ணீர் வேண்டும்", "enakku thanneer vendum", "I want water"),
-            GeneratedCandidate("எனக்கு தேநீர் வேண்டும்", "enakku theneer vendum", "I want tea"),
-            GeneratedCandidate("எனக்கு தண்ணி வேணும்", "enakku thanni venum", "I need water"),
-            GeneratedCandidate("எனக்கு உதவி வேண்டும்", "enakku udhavi vendum", "I need help"),
-        ],
-        "tanglish": [
-            GeneratedCandidate("எனக்கு தண்ணீர் வேண்டும்", "enakku thanneer vendum", "I want water"),
-            GeneratedCandidate("எனக்கு tea வேண்டும்", "enakku tea vendum", "I want tea"),
-            GeneratedCandidate("எனக்கு help வேண்டும்", "enakku help vendum", "I need help"),
-        ],
-        "english": [
-            GeneratedCandidate("Just a little coffee, thanks a lot", "just a little coffee thanks a lot", "Just a little coffee, thanks a lot"),
-            GeneratedCandidate("I want water please", "i want water please", "I want water please"),
-            GeneratedCandidate("Can you help me", "can you help me", "Can you help me"),
-            GeneratedCandidate("Please wait a moment", "please wait a moment", "Please wait a moment"),
-        ],
-    }
-    return list(bank.get(language, bank["english"]))
 
 
 class HostedSarvam105BProvider(ExpansionProvider):
@@ -210,11 +169,7 @@ class HostedSarvam105BProvider(ExpansionProvider):
     async def generate_candidates(self, context: ExpansionContext) -> list[GeneratedCandidate]:
         settings = self.settings
         if not settings.api_key_configured:
-            if settings.demo_mode:
-                return demo_candidates(context)
-            raise ConfigError(
-                "SARVAM_API_KEY is not configured. Add it to .env, or set DEMO_MODE=true for offline demo candidates."
-            )
+            raise ConfigError("SARVAM_API_KEY is not configured. Add it to .env.")
 
         messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
         for user, assistant in FEW_SHOTS:

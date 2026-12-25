@@ -55,14 +55,11 @@ async def health() -> HealthResponse:
     current = get_settings()
     if current.api_key_configured:
         message = "Sarvam API key is configured."
-    elif current.demo_mode:
-        message = "DEMO_MODE is on and SARVAM_API_KEY is missing. Offline demo responses are enabled."
     else:
         message = "SARVAM_API_KEY is missing. Set it in .env before calling Sarvam APIs."
     return HealthResponse(
         status="ok",
         api_key_configured=current.api_key_configured,
-        demo_mode=current.demo_mode,
         expansion_provider=current.expansion_provider,
         tts_configured=bool(current.sarvam_tts_model),
         message=message,
@@ -76,7 +73,7 @@ async def stt(
 ) -> SttResponse:
     audio = await file.read()
     try:
-        result = await transcribe_audio(
+        return await transcribe_audio(
             audio=audio,
             filename=file.filename or "partner.webm",
             content_type=file.content_type,
@@ -84,7 +81,6 @@ async def stt(
         )
     except (ConfigError, UpstreamError) as exc:
         _raise(exc)
-    return SttResponse(**result)
 
 
 @app.post("/api/expand", response_model=ExpandResponse)
@@ -112,26 +108,26 @@ async def expand(payload: ExpandRequest) -> ExpandResponse:
         for item in generated
     ]
     survivors, filter_fallback = filter_candidates(context.keys, raw)
-    ranked = await rerank_candidates(context, survivors, settings=current)
+    try:
+        ranked = await rerank_candidates(context, survivors, settings=current)
+    except (ConfigError, UpstreamError) as exc:
+        _raise(exc)
 
     candidates = [
         Candidate(
-            native_text=str(item.get("native_text") or ""),
-            romanized_text=str(item.get("romanized_text") or ""),
+            native_text=item["native_text"],
+            romanized_text=item["romanized_text"],
             english_gloss=str(item.get("english_gloss") or ""),
             confidence=item.get("confidence"),
             filter_score=item.get("filter_score"),
         )
         for item in ranked.candidates[:3]
     ]
-    demo = (not current.api_key_configured) and current.demo_mode
     return ExpandResponse(
         candidates=candidates,
         provider=provider.name,
-        reranker=ranked.reranker,  # type: ignore[arg-type]
-        reranker_fallback=ranked.reranker_fallback,
+        reranker=ranked.reranker,
         filter_fallback=filter_fallback,
-        demo=demo,
     )
 
 

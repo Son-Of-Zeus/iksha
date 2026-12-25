@@ -18,6 +18,25 @@ function gazeElement(x: number, y: number): HTMLElement | null {
   return node.closest('[data-gaze-id]') as HTMLElement | null
 }
 
+// WebGazer stores its video and prediction loop in a module-wide singleton.
+let gazeStartup = Promise.resolve()
+
+function stopWebGazer() {
+  webgazer.pause()
+  webgazer.removeMouseEventListeners()
+  const video = document.getElementById(webgazer.params.videoElementId)
+  if (video instanceof HTMLVideoElement && video.srcObject instanceof MediaStream) {
+    video.srcObject.getTracks().forEach((track) => track.stop())
+    video.srcObject = null
+  }
+  if (document.getElementById(webgazer.params.gazeDotId)) {
+    webgazer.end()
+  } else {
+    // A failed startup can leave the preview container without a gaze dot.
+    document.getElementById(webgazer.params.videoContainerId)?.remove()
+  }
+}
+
 export function useWebGazer({ dwellMs, enabled, onDwell }: Options) {
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -31,50 +50,46 @@ export function useWebGazer({ dwellMs, enabled, onDwell }: Options) {
   const activeId = useRef<string | null>(null)
   const startedAt = useRef<number>(0)
   const lockedId = useRef<string | null>(null)
-  const started = useRef(false)
 
   dwellMsRef.current = dwellMs
   enabledRef.current = enabled
   onDwellRef.current = onDwell
   calibratingRef.current = calibrating
 
-  const start = useCallback(async () => {
-    if (started.current) return
-    started.current = true
-    try {
-      webgazer.params.faceMeshSolutionPath = '/mediapipe/face_mesh'
-      webgazer.saveDataAcrossSessions(false)
-      webgazer.applyKalmanFilter(true)
-      webgazer.showVideoPreview(false)
-      webgazer.showVideo(false)
-      webgazer.showPredictionPoints(false)
-      webgazer.showFaceOverlay(false)
-      webgazer.showFaceFeedbackBox(false)
-      await webgazer.begin(() => {
-        setError('Camera access failed. You can still type with the physical keyboard.')
-      })
-      webgazer.removeMouseEventListeners()
-      webgazer.showVideoPreview(false)
-      webgazer.showPredictionPoints(false)
-      setReady(true)
-      setError(null)
-    } catch {
-      started.current = false
-      setError('Webcam gaze could not start. Physical keyboard typing still works.')
+  useEffect(() => {
+    let disposed = false
+    let running = false
+
+    gazeStartup = gazeStartup.then(async () => {
+      if (disposed) return
+
+      try {
+        webgazer.params.faceMeshSolutionPath = import.meta.env.BASE_URL + 'mediapipe/face_mesh'
+        webgazer.saveDataAcrossSessions(false)
+        webgazer.applyKalmanFilter(true)
+        webgazer.showVideoPreview(false)
+        webgazer.showPredictionPoints(false)
+        await webgazer.begin(() => {})
+        if (disposed) {
+          stopWebGazer()
+          return
+        }
+        webgazer.removeMouseEventListeners()
+        running = true
+        setReady(true)
+      } catch {
+        stopWebGazer()
+        if (!disposed) {
+          setError('Webcam gaze could not start. Physical keyboard typing still works.')
+        }
+      }
+    })
+
+    return () => {
+      disposed = true
+      if (running) stopWebGazer()
     }
   }, [])
-
-  useEffect(() => {
-    void start()
-    return () => {
-      try {
-        webgazer.end()
-      } catch {
-        // ignore shutdown errors
-      }
-      started.current = false
-    }
-  }, [start])
 
   useEffect(() => {
     if (!ready) return
@@ -127,8 +142,8 @@ export function useWebGazer({ dwellMs, enabled, onDwell }: Options) {
   }, [ready])
 
   const recordCalibrationPoint = useCallback((x: number, y: number) => {
-    webgazer.recordScreenPosition(x, y, 'click')
-  }, [])
+    if (ready) webgazer.recordScreenPosition(x, y, 'click')
+  }, [ready])
 
   const resetCalibration = useCallback(async () => {
     try {
@@ -146,6 +161,5 @@ export function useWebGazer({ dwellMs, enabled, onDwell }: Options) {
     setCalibrating,
     recordCalibrationPoint,
     resetCalibration,
-    start,
   }
 }

@@ -10,6 +10,8 @@ import type { Candidate, LanguageMode } from './lib/types'
 import './App.css'
 
 const VOCAB_KEY = 'iksha.vocabulary'
+// Leave time for the recorder to stop before Sarvam's 30-second REST limit.
+const RECORDING_LIMIT_MS = 29_000
 
 function loadVocabulary(): string[] {
   try {
@@ -39,7 +41,7 @@ export default function App() {
   const [listening, setListening] = useState(false)
 
   const recorderRef = useRef<MediaRecorder | null>(null)
-  const chunksRef = useRef<Blob[]>([])
+  const listenInProgress = useRef(false)
   const expandSeq = useRef(0)
 
   useEffect(() => {
@@ -65,8 +67,6 @@ export default function App() {
       })
       if (seq !== expandSeq.current) return
       setCandidates(result.candidates.slice(0, 3))
-      if (result.demo) setStatus('Offline demo candidates. Add SARVAM_API_KEY for live expansions.')
-      else if (result.reranker_fallback) setStatus('Showing generator order because ranking was unavailable.')
     } catch (error) {
       if (seq !== expandSeq.current) return
       setCandidates([])
@@ -102,7 +102,7 @@ export default function App() {
   }, [language])
 
   const pickCandidate = useCallback((candidate: Candidate) => {
-    void speak(candidate.native_text || candidate.romanized_text)
+    void speak(candidate.native_text)
   }, [speak])
 
   const appendLetter = useCallback((letter: string) => {
@@ -200,37 +200,64 @@ export default function App() {
   }, [addSpace, appendLetter, backspace, candidates, clearKeys, pickCandidate])
 
   const toggleListen = async () => {
-    if (listening) {
-      recorderRef.current?.stop()
+    const activeRecorder = recorderRef.current
+    if (activeRecorder?.state === 'recording') {
+      activeRecorder.stop()
       return
     }
+    if (listenInProgress.current) return
+    listenInProgress.current = true
+    let stream: MediaStream | undefined
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } })
       const recorder = new MediaRecorder(stream)
-      chunksRef.current = []
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunksRef.current.push(event.data)
-      }
-      recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop())
+      const chunks: Blob[] = []
+      let stopTimer: number | undefined
+      const finishRecording = () => {
+        window.clearTimeout(stopTimer)
+        recorder.stream.getTracks().forEach((track) => track.stop())
+        recorderRef.current = null
         setListening(false)
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' })
+      }
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data)
+      }
+      recorder.onerror = () => {
+        recorder.onstop = null
+        finishRecording()
+        listenInProgress.current = false
+        setStatus('Audio recording failed. Try again.')
+      }
+      recorder.onstop = async () => {
+        finishRecording()
+        const blob = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type })
         setStatus('Transcribing partner…')
-        void transcribePartner(blob)
-          .then((result) => {
+        try {
+          const result = await transcribePartner(blob)
+          if (result.transcript.trim()) {
             setPartner(result.transcript)
             setStatus('')
-          })
-          .catch((error: unknown) => {
-            setStatus(error instanceof Error ? error.message : 'Transcription failed')
-          })
+          } else {
+            setStatus('No speech was detected. Try again.')
+          }
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : 'Transcription failed')
+        } finally {
+          listenInProgress.current = false
+        }
       }
-      recorderRef.current = recorder
       recorder.start()
+      recorderRef.current = recorder
+      stopTimer = window.setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop()
+      }, RECORDING_LIMIT_MS)
       setListening(true)
       setStatus('Listening to partner… press again to stop.')
     } catch {
-      setStatus('Microphone permission is needed for push-to-listen.')
+      stream?.getTracks().forEach((track) => track.stop())
+      listenInProgress.current = false
+      setStatus('Could not start recording. Check microphone access and try again.')
     }
   }
 
