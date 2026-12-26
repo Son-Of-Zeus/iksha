@@ -21,6 +21,7 @@ declare module 'webgazer' {
     showFaceFeedbackBox: (val: boolean) => WebGazer
     saveDataAcrossSessions: (val: boolean) => WebGazer
     removeMouseEventListeners: () => WebGazer
+    getRegression: () => Array<{ getData: () => unknown[] }>
     recordScreenPosition: (x: number, y: number, eventType?: string) => void
     clearData: () => Promise<void>
     params: {

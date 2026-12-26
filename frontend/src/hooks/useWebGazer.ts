@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { showPrediction } from '../lib/prediction'
+import { useEffect, useRef, useState } from 'react'
+import { createDwell } from '../lib/dwell'
 import webgazer from 'webgazer'
 
 export interface GazeTarget {
@@ -9,7 +11,8 @@ export interface GazeTarget {
 interface Options {
   dwellMs: number
   enabled: boolean
-  onDwell: (id: string) => void
+  start: boolean
+  targetScope?: string
 }
 
 function gazeElement(x: number, y: number): HTMLElement | null {
@@ -37,26 +40,13 @@ function stopWebGazer() {
   }
 }
 
-export function useWebGazer({ dwellMs, enabled, onDwell }: Options) {
+export function useWebGazer({ dwellMs, enabled, start, targetScope }: Options) {
+  const dot = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [target, setTarget] = useState<GazeTarget | null>(null)
-  const [calibrating, setCalibrating] = useState(false)
-
-  const dwellMsRef = useRef(dwellMs)
-  const enabledRef = useRef(enabled)
-  const onDwellRef = useRef(onDwell)
-  const calibratingRef = useRef(calibrating)
-  const activeId = useRef<string | null>(null)
-  const startedAt = useRef<number>(0)
-  const lockedId = useRef<string | null>(null)
-
-  dwellMsRef.current = dwellMs
-  enabledRef.current = enabled
-  onDwellRef.current = onDwell
-  calibratingRef.current = calibrating
-
   useEffect(() => {
+    if (!start) return
     let disposed = false
     let running = false
 
@@ -89,77 +79,30 @@ export function useWebGazer({ dwellMs, enabled, onDwell }: Options) {
       disposed = true
       if (running) stopWebGazer()
     }
-  }, [])
+  }, [start])
 
   useEffect(() => {
-    if (!ready) return
+    if (!ready || !enabled) return
+    const cursor = dot.current
+    const sample = createDwell()
     webgazer.setGazeListener((data) => {
-      if (!data || !enabledRef.current || calibratingRef.current) {
-        activeId.current = null
-        setTarget(null)
-        return
-      }
-      const element = gazeElement(data.x, data.y)
-      const id = element?.dataset.gazeId ?? null
-      const now = performance.now()
-
-      if (!id) {
-        activeId.current = null
-        lockedId.current = null
-        setTarget(null)
-        return
-      }
-
-      if (lockedId.current === id) {
-        setTarget({ id, progress: 1 })
-        return
-      }
-      if (lockedId.current && lockedId.current !== id) {
-        lockedId.current = null
-      }
-
-      if (activeId.current !== id) {
-        activeId.current = id
-        startedAt.current = now
-        setTarget({ id, progress: 0 })
-        return
-      }
-
-      const progress = Math.min(1, (now - startedAt.current) / dwellMsRef.current)
-      setTarget({ id, progress })
-      if (progress >= 1) {
-        lockedId.current = id
-        onDwellRef.current(id)
-      }
+      const point = showPrediction(cursor, data)
+      const hit = point && gazeElement(point.x, point.y)
+      const element = targetScope && !hit?.closest(targetScope) ? null : hit
+      const result = sample(element?.dataset.gazeId ?? null, performance.now(), dwellMs)
+      setTarget(result)
+      if (result?.fire) element?.click()
     })
     return () => {
       try {
+        showPrediction(cursor, null)
+        setTarget(null)
         webgazer.clearGazeListener()
       } catch {
         // ignore
       }
     }
-  }, [ready])
+  }, [ready, enabled, dwellMs, targetScope])
 
-  const recordCalibrationPoint = useCallback((x: number, y: number) => {
-    if (ready) webgazer.recordScreenPosition(x, y, 'click')
-  }, [ready])
-
-  const resetCalibration = useCallback(async () => {
-    try {
-      await webgazer.clearData()
-    } catch {
-      // ignore
-    }
-  }, [])
-
-  return {
-    ready,
-    error,
-    target,
-    calibrating,
-    setCalibrating,
-    recordCalibrationPoint,
-    resetCalibration,
-  }
+  return { ready, error, target, dot }
 }

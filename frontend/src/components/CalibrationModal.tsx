@@ -1,78 +1,94 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import webgazer from 'webgazer'
+import { showPrediction } from '../lib/prediction'
+import { calibrationSampler, center } from '../lib/calibration'
+import { homeKeys, letterKeys } from '../lib/keyboard'
 
-const POINTS = [
-  { x: 8, y: 10 },
-  { x: 50, y: 10 },
-  { x: 92, y: 10 },
-  { x: 8, y: 50 },
-  { x: 50, y: 50 },
-  { x: 92, y: 50 },
-  { x: 8, y: 90 },
-  { x: 50, y: 90 },
-  { x: 92, y: 90 },
-]
+const total = homeKeys.length + letterKeys.length
 
-interface Props {
-  open: boolean
-  onRecord: (x: number, y: number) => void
-  onReset: () => Promise<void>
-  onClose: () => void
-}
+export function CalibrationModal({ onClose }: { onClose: (done: boolean) => void }) {
+  const [step, setStep] = useState(0)
+  const [attempt, setAttempt] = useState(0)
+  const [missing, setMissing] = useState(false)
+  const marker = useRef<HTMLSpanElement>(null)
+  const dot = useRef<HTMLDivElement>(null)
+  const done = step === total
+  const letters = step >= homeKeys.length && !done
+  const labels = letters ? letterKeys : homeKeys
+  const index = letters ? step - homeKeys.length : step
 
-export function CalibrationModal({ open, onRecord, onReset, onClose }: Props) {
-  const [index, setIndex] = useState(0)
-  const [clicks, setClicks] = useState(0)
-  const point = POINTS[index]
-  const done = index >= POINTS.length
+  function restart() {
+    setAttempt((value) => value + 1)
+    setStep(0)
+    setMissing(false)
+  }
 
-  const label = useMemo(() => {
-    if (done) return 'Calibration complete'
-    return 'Look at the dot, then press it. Point ' + (index + 1) + ' of 9'
-  }, [done, index])
+  useEffect(() => {
+    window.addEventListener('resize', restart)
+    return () => window.removeEventListener('resize', restart)
+  }, [])
 
-  if (!open) return null
+  useEffect(() => {
+    let disposed = false
+    const sample = calibrationSampler(performance.now())
+    async function start() {
+      if (step === 0) await webgazer.clearData()
+      if (disposed) return
+      webgazer.setGazeListener((data) => {
+        if (done) {
+          showPrediction(dot.current, data)
+          return
+        }
+        const target = marker.current
+        if (!target || document.hidden) return
+        const result = sample(performance.now(), () => {
+          const { x, y } = center(target.getBoundingClientRect())
+          // Predictions are null until the first training sample. Check that
+          // WebGazer actually accepted eye features before advancing.
+          const regression = webgazer.getRegression()[0]
+          const before = regression.getData().length
+          webgazer.recordScreenPosition(x, y, 'click')
+          return regression.getData().length > before
+        })
+        if (!result) return
+        setMissing(result === 'missing')
+        if (result === 'complete') setStep((value) => value + 1)
+      })
+    }
+    void start()
+    return () => {
+      disposed = true
+      webgazer.clearGazeListener()
+    }
+  }, [attempt, step, done])
 
   return (
-    <div className="calibration" role="dialog" aria-modal="true" aria-label="Gaze calibration">
-      <div className="calibration-banner">
-        <p>{label}</p>
-        <div className="calibration-actions">
-          <button
-            type="button"
-            onClick={() => {
-              void onReset()
-              setIndex(0)
-              setClicks(0)
-            }}
-          >
-            Restart
-          </button>
-          <button type="button" onClick={onClose}>
-            {done ? 'Done' : 'Skip for now'}
-          </button>
+    <div className="app calibration" role="dialog" aria-modal="true" aria-label="Gaze calibration">
+      <header className="topbar">
+        <h1>Iksha</h1>
+        <div className="header-actions">
+          <button onClick={restart}>Restart</button>
+          <button onClick={() => onClose(done)}>{done ? 'Done' : 'Cancel'}</button>
         </div>
+      </header>
+      <div className="keys-readout" aria-live="polite">
+        <span>{done ? 'Check the blue dot' : missing ? 'Eyes not detected' : 'Follow the gold dot'}</span>
       </div>
-      {!done && point && (
-        <button
-          type="button"
-          className="calibration-dot"
-          style={{ left: point.x + '%', top: point.y + '%' }}
-          aria-label={'Calibration point ' + (index + 1)}
-          onClick={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect()
-            onRecord(rect.left + rect.width / 2, rect.top + rect.height / 2)
-            const nextClicks = clicks + 1
-            if (nextClicks >= 3) {
-              setClicks(0)
-              setIndex((value) => value + 1)
-            } else {
-              setClicks(nextClicks)
-            }
-          }}
-        >
-          <span>{clicks + 1}/3</span>
-        </button>
-      )}
+      <div className="status">
+        {done
+          ? 'Look at several keys. Choose Done or Restart.'
+          : missing
+            ? 'Face the camera. Keep your eyes visible.'
+            : `${letters ? 'Letters' : 'Keyboard'} · ${step + 1} of ${total} · No clicks needed`}
+      </div>
+      <section className={'keyboard' + (letters ? ' subpage' : '')}>
+        {labels.map((label, i) => (
+          <div key={label} className={'key ' + (i === index ? 'tracking' : '')}>
+            {i === index ? <span className="calibration-dot" ref={marker} aria-label={label} /> : label}
+          </div>
+        ))}
+      </section>
+      {done && <div className="gaze-dot" hidden ref={dot} aria-hidden="true" />}
     </div>
   )
 }

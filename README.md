@@ -1,6 +1,6 @@
 # Iksha
 
-Iksha is an Indian-language and English eye-gaze AAC communicator. A person gaze-types short romanized initials on a 26-key keyboard. Iksha expands those keys into full sentences in 10 Indian languages plus English, ranks the best matches, and speaks the chosen sentence aloud.
+Iksha is an Indian-language and English eye-gaze AAC communicator. A person gaze-types short romanized initials on a grouped keyboard. Iksha expands those keys into full sentences in 10 Indian languages plus English, ranks the best matches, and speaks the chosen sentence aloud.
 
 Track: Open Initiative, Sarvam Year-End Hackathon.
 
@@ -19,7 +19,7 @@ Mayura / Translate is not part of v1. There is no mouse-dwell cursor mode. Gaze 
 
 ```
 Push-to-listen mic -> POST /api/stt -> Saaras -> Partner context
-WebGazer 26-key dwell grid + physical keyboard -> Keys
+WebGazer grouped dwell grid + physical keyboard -> Keys
 Personal vocabulary + Already said -------------+
                                                 v
                          POST /api/expand
@@ -88,13 +88,34 @@ If `SARVAM_API_KEY` is missing, Sarvam routes return HTTP 503.
 
 ## Keyboard
 
+Select **Calibrate gaze** and allow camera access. Follow the gold dot without clicking.
+It moves across the nine group and action keys, then the six letter and Back positions.
+Check that the blue tracking dot follows your gaze across several keys. This preview cannot type.
+Select **Done** to start typing or **Restart** to repeat calibration.
+Recalibrate after moving the camera or resizing the window. Hold your gaze on a key until its bar fills (900 ms by default).
+Use **Settings** to change the dwell time or partner context. Use the language button in the header to change languages.
+
+Try **FGHIJ → H → FGHIJ → I**. The display should show `hi`. Select **Delete** to get `h`.
+You can also click the keys. This test needs no API key.
+Choose **More → Expand** to request suggestions or **More → Phrases** for quick replies.
+
+### Hindi and Hinglish example
+
+Select Hindi from the language picker. In **Settings**, use **Push to listen** to record “क्या चाहिए?” and stop the recording.
+Check the partner transcript. Return to **Keyboard**, enter `m p c` with spaces, then choose **More → Expand**.
+Select “मुझे पानी चाहिए” if it appears. Check the audio and **Already said** in Settings.
+For a second run, reset the turn and choose Hinglish. Use `m w c` for “मुझे water चाहिए”.
+Both modes use Hindi speech. Hinglish allows English words in Latin script. Suggestions can vary.
+
+### Physical keyboard
+
 - `a`-`z` add letters
 - `Space` separates initials or finishes a spelled hint word
 - `Backspace` deletes
 - `Escape` clears the key sequence
 - `1`, `2`, `3` speak the matching candidate
 
-Spell Word Hint starts a new word in the key sequence so a full word can be typed, for example `m paani c`.
+**More → Spell word** starts a new word in the key sequence so a full word can be typed, for example `m paani c`.
 
 ## Tests
 

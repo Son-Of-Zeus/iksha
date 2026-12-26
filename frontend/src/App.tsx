@@ -6,7 +6,7 @@ import { LanguagePicker } from './components/LanguagePicker'
 import { VocabularyDrawer } from './components/VocabularyDrawer'
 import { useWebGazer } from './hooks/useWebGazer'
 import { expandKeys, speakText, transcribePartner } from './lib/api'
-import { LANGUAGES, QUICK_PHRASES, languageOption } from './lib/phrases'
+import { QUICK_PHRASES, languageOption } from './lib/phrases'
 import type { Candidate, LanguageMode } from './lib/types'
 import './App.css'
 
@@ -39,8 +39,13 @@ export default function App() {
   const [dwellMs, setDwellMs] = useState(900)
   const [gazePaused, setGazePaused] = useState(false)
   const [calibrationOpen, setCalibrationOpen] = useState(false)
+  const [started, setStarted] = useState(false)
+  const [calibrated, setCalibrated] = useState(false)
+  const [view, setView] = useState<'keys' | 'phrases' | 'suggestions' | 'settings'>('keys')
+  const readout = useRef<HTMLSpanElement>(null)
   const [listening, setListening] = useState(false)
   const [languageOpen, setLanguageOpen] = useState(false)
+  const selectedLanguage = languageOption(language)
 
   const recorderRef = useRef<MediaRecorder | null>(null)
   const listenInProgress = useRef(false)
@@ -50,64 +55,68 @@ export default function App() {
     localStorage.setItem(VOCAB_KEY, JSON.stringify(vocabulary))
   }, [vocabulary])
 
-  const runExpand = useCallback(async (sequence: string) => {
-    const trimmed = sequence.trim()
-    if (!trimmed) {
-      setCandidates([])
-      return
-    }
-    const seq = ++expandSeq.current
-    setLoading(true)
-    setStatus('')
-    try {
-      const result = await expandKeys({
-        keys: trimmed,
-        partner,
-        alreadySaid,
-        vocabulary,
-        language,
-      })
-      if (seq !== expandSeq.current) return
-      setCandidates(result.candidates.slice(0, 3))
-    } catch (error) {
-      if (seq !== expandSeq.current) return
-      setCandidates([])
-      setStatus(error instanceof Error ? error.message : 'Expansion failed')
-    } finally {
-      if (seq === expandSeq.current) setLoading(false)
-    }
-  }, [alreadySaid, language, partner, vocabulary])
+  const runExpand = useCallback(
+    async (sequence: string) => {
+      const trimmed = sequence.trim()
+      if (!trimmed) {
+        setCandidates([])
+        return
+      }
+      const seq = ++expandSeq.current
+      setLoading(true)
+      setStatus('')
+      try {
+        const result = await expandKeys({
+          keys: trimmed,
+          partner,
+          alreadySaid,
+          vocabulary,
+          language,
+        })
+        if (seq !== expandSeq.current) return
+        setCandidates(result.candidates.slice(0, 3))
+      } catch (error) {
+        if (seq !== expandSeq.current) return
+        setCandidates([])
+        setStatus(error instanceof Error ? error.message : 'Expansion failed')
+      } finally {
+        if (seq === expandSeq.current) setLoading(false)
+      }
+    },
+    [alreadySaid, language, partner, vocabulary],
+  )
 
   useEffect(() => {
-    if (!keys.trim()) {
-      setCandidates([])
-      return
-    }
-    const handle = window.setTimeout(() => {
-      void runExpand(keys)
-    }, 800)
-    return () => window.clearTimeout(handle)
-  }, [keys, runExpand])
+    if (readout.current) readout.current.scrollLeft = readout.current.scrollWidth
+  }, [keys, view])
 
-  const speak = useCallback(async (text: string) => {
-    setStatus('Speaking…')
-    try {
-      await speakText(text, language)
-      setAlreadySaid((items) => [...items, text])
-      setKeys('')
-      setCandidates([])
-      setSpellMode(false)
-      setStatus('')
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not speak')
-    }
-  }, [language])
+  const speak = useCallback(
+    async (text: string) => {
+      setStatus('Speaking…')
+      try {
+        await speakText(text, language)
+        setAlreadySaid((items) => [...items, text])
+        setView('keys')
+        setKeys('')
+        setCandidates([])
+        setSpellMode(false)
+        setStatus('')
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : 'Could not speak')
+      }
+    },
+    [language],
+  )
 
-  const pickCandidate = useCallback((candidate: Candidate) => {
-    void speak(candidate.native_text)
-  }, [speak])
+  const pickCandidate = useCallback(
+    (candidate: Candidate) => {
+      void speak(candidate.native_text)
+    },
+    [speak],
+  )
 
   const appendLetter = useCallback((letter: string) => {
+    setStatus('')
     setKeys((current) => current + letter.toLowerCase())
   }, [])
 
@@ -134,69 +143,46 @@ export default function App() {
     })
   }, [])
 
-  const onDwell = useCallback((id: string) => {
-    if (id.startsWith('key-')) {
-      const value = id.slice(4)
-      if (value.length === 1) appendLetter(value)
-      else if (value === 'space') addSpace()
-      else if (value === 'backspace') backspace()
-      else if (value === 'clear') clearKeys()
-      else if (value === 'spell') startSpellHint()
-      else if (value === 'expand') void runExpand(keys)
-      return
-    }
-    if (id.startsWith('candidate-')) {
-      const index = Number(id.slice('candidate-'.length)) - 1
-      const candidate = candidates[index]
-      if (candidate) pickCandidate(candidate)
-      return
-    }
-    if (languageOpenRef.current && !id.startsWith('lang-')) return
-    if (id === 'lang-open') {
-      setLanguageOpen(true)
-      return
-    }
-    if (id === 'lang-close') {
-      setLanguageOpen(false)
-      return
-    }
-    if (id.startsWith('lang-')) {
-      const next = LANGUAGES.find((item) => item.id === id.slice('lang-'.length))
-      if (next) {
-        setLanguage(next.id)
-        setLanguageOpen(false)
-      }
-      return
-    }
-    if (id.startsWith('quick-')) {
-      const phrase = QUICK_PHRASES[language].find((item) => item.id === id.slice('quick-'.length))
-      if (phrase) void speak(phrase.native)
-    }
-  }, [addSpace, appendLetter, backspace, candidates, clearKeys, keys, language, pickCandidate, runExpand, speak, startSpellHint])
-
-  // While the language picker is open, ignore dwells on anything behind it.
-  const languageOpenRef = useRef(languageOpen)
-  languageOpenRef.current = languageOpen
-
   const gaze = useWebGazer({
     dwellMs,
-    enabled: !gazePaused && !calibrationOpen,
-    onDwell,
+    start: started,
+    enabled: calibrated && !gazePaused && !calibrationOpen && !vocabOpen && (view !== 'settings' || languageOpen),
+    targetScope: languageOpen ? '.language-overlay' : undefined,
   })
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (languageOpen) {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          setLanguageOpen(false)
+        }
+        return
+      }
+      if (
+        (calibrationOpen && gaze.ready) ||
+        vocabOpen ||
+        view === 'settings' ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      )
+        return
+      if (view !== 'keys' && event.key === 'Escape') {
+        setView('keys')
+        return
+      }
+      if (view !== 'keys' && !(view === 'suggestions' && /^[123]$/.test(event.key))) return
       const target = event.target
-      if (languageOpenRef.current && event.key !== 'Escape') return
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      ) {
         return
       }
       if (event.key === 'Escape') {
         event.preventDefault()
-        if (languageOpenRef.current) {
-          setLanguageOpen(false)
-          return
-        }
         clearKeys()
         return
       }
@@ -225,7 +211,19 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [addSpace, appendLetter, backspace, candidates, clearKeys, pickCandidate])
+  }, [
+    calibrationOpen,
+    gaze.ready,
+    languageOpen,
+    vocabOpen,
+    view,
+    addSpace,
+    appendLetter,
+    backspace,
+    candidates,
+    clearKeys,
+    pickCandidate,
+  ])
 
   const toggleListen = async () => {
     const activeRecorder = recorderRef.current
@@ -289,14 +287,95 @@ export default function App() {
     }
   }
 
+  if (calibrationOpen && gaze.ready)
+    return (
+      <CalibrationModal
+        onClose={(done) => {
+          setCalibrationOpen(false)
+          setCalibrated(done)
+          if (done) setView('keys')
+          setGazePaused(false)
+        }}
+      />
+    )
+
   return (
     <div className="app">
+      <div className="gaze-dot" ref={gaze.dot} hidden aria-hidden="true" />
       <header className="topbar">
-        <div>
-          <p className="eyebrow">Eye-gaze communicator</p>
-          <h1>Iksha</h1>
-        </div>
+        <h1>Iksha</h1>
         <div className="header-actions">
+          <button
+            type="button"
+            className="language-button"
+            data-gaze-id="lang-open"
+            aria-label={`Change language, current language ${selectedLanguage.label}`}
+            aria-haspopup="dialog"
+            aria-expanded={languageOpen}
+            onClick={() => setLanguageOpen(true)}
+          >
+            <span
+              className="dwell-fill"
+              style={{ transform: 'scaleX(' + (gaze.target?.id === 'lang-open' ? gaze.target.progress : 0) + ')' }}
+            />
+            <strong lang={selectedLanguage.code}>{selectedLanguage.native}</strong>
+          </button>
+          {calibrated && (
+            <button onClick={() => setGazePaused(!gazePaused)}>
+              {gazePaused ? 'Resume gaze' : 'Pause gaze'}
+            </button>
+          )}
+          <button
+            disabled={started && !gaze.ready && !gaze.error}
+            onClick={() => {
+              if (gaze.error) {
+                setStatus('Allow camera access, then reload the page.')
+                return
+              }
+              setStarted(true)
+              setCalibrationOpen(true)
+            }}
+          >
+            {gaze.error ? 'Camera off' : calibrated ? 'Recalibrate' : 'Calibrate gaze'}
+          </button>
+          <button
+            onClick={() => {
+              expandSeq.current++
+              setView(view === 'settings' ? 'keys' : 'settings')
+            }}
+          >
+            {view === 'settings' ? 'Keyboard' : listening ? 'Listening…' : 'Settings'}
+          </button>
+        </div>
+      </header>
+      <div className="keys-readout" aria-live="polite">
+        <span ref={readout}>
+          {keys ||
+            (view === 'keys'
+              ? 'Choose a group, then a letter'
+              : view === 'settings'
+                ? 'Settings'
+                : 'Quick phrases')}
+        </span>
+        {spellMode && <small>Space ends word</small>}
+      </div>
+      <div className="status" role="status">
+        {status ||
+          gaze.error ||
+          (started && !gaze.ready
+            ? 'Waiting for camera…'
+            : gazePaused
+              ? 'Gaze paused'
+              : view === 'keys'
+                ? keys
+                  ? 'More → Expand for suggestions'
+                  : 'Try HI · FGHIJ → H, then FGHIJ → I'
+                : view === 'settings'
+                  ? 'Gaze selection is off in settings.'
+                  : 'Choose a phrase to speak')}
+      </div>
+      {view === 'settings' && (
+        <div className="settings">
           <label className="dwell-control">
             Dwell {dwellMs} ms
             <input
@@ -308,130 +387,123 @@ export default function App() {
               onChange={(event) => setDwellMs(Number(event.target.value))}
             />
           </label>
-          <button type="button" onClick={() => setGazePaused((value) => !value)}>
-            {gazePaused ? 'Resume gaze' : 'Pause gaze'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCalibrationOpen(true)
-              gaze.setCalibrating(true)
-            }}
-          >
-            Recalibrate
-          </button>
-        </div>
-      </header>
-
-      <section className="context">
-        <button
-          type="button"
-          className={'mic' + (listening ? ' live' : '')}
-          onClick={() => void toggleListen()}
-        >
-          {listening ? 'Stop listening' : 'Push to listen'}
-        </button>
-        <label className="partner-field">
-          Partner
-          <input
-            value={partner}
-            onChange={(event) => setPartner(event.target.value)}
-            placeholder="What the other person said"
-          />
-        </label>
-        <div className="language-field">
-          <span>Language</span>
-          <button
-            type="button"
-            className="language-button"
-            data-gaze-id="lang-open"
-            aria-haspopup="dialog"
-            aria-expanded={languageOpen}
-            onClick={() => setLanguageOpen(true)}
-          >
-            <span
-              className="dwell-fill"
-              style={{ transform: 'scaleX(' + (gaze.target?.id === 'lang-open' ? gaze.target.progress : 0) + ')' }}
-            />
-            <strong lang={languageOption(language).code}>{languageOption(language).native}</strong>
-            <span>{languageOption(language).label}</span>
-            <span className="language-change">Change</span>
-          </button>
-        </div>
-        <button type="button" onClick={() => setVocabOpen(true)}>Personal vocabulary</button>
-      </section>
-
-      <section className="said">
-        <div>
-          <span className="keys-label">Already said</span>
-          <p>{alreadySaid.length ? alreadySaid.join(' · ') : 'Nothing spoken yet'}</p>
-        </div>
-        <button type="button" onClick={() => setAlreadySaid([])}>Reset turn</button>
-      </section>
-
-      {status && <p className="status" role="status">{status}</p>}
-      {gaze.error && <p className="status" role="status">{gaze.error}</p>}
-
-      <CandidateBar candidates={candidates} loading={loading} target={gaze.target} onPick={pickCandidate} />
-
-      <section className="quick" aria-label="Quick phrases">
-        {QUICK_PHRASES[language].map((phrase) => {
-          const id = 'quick-' + phrase.id
-          const progress = gaze.target?.id === id ? gaze.target.progress : 0
-          return (
+          <section className="context">
             <button
-              key={phrase.id}
               type="button"
-              className="quick-btn"
-              data-gaze-id={id}
-              onClick={() => void speak(phrase.native)}
+              className={'mic' + (listening ? ' live' : '')}
+              onClick={() => void toggleListen()}
             >
-              <span className="dwell-fill" style={{ transform: 'scaleX(' + progress + ')' }} />
-              <strong>{phrase.native}</strong>
-              <span>{phrase.roman}</span>
+              {listening ? 'Stop listening' : 'Push to listen'}
             </button>
-          )
-        })}
-      </section>
+            <label className="partner-field">
+              Partner
+              <input
+                value={partner}
+                onChange={(event) => setPartner(event.target.value)}
+                placeholder="What the other person said"
+              />
+            </label>
+            <button type="button" onClick={() => setVocabOpen(true)}>
+              Personal vocabulary
+            </button>
+          </section>
 
-      <DwellKeyboard
-        keys={keys}
-        spellMode={spellMode}
-        target={gaze.target}
-        onLetter={appendLetter}
-        onSpace={addSpace}
-        onBackspace={backspace}
-        onClear={clearKeys}
-        onSpellHint={startSpellHint}
-        onExpand={() => void runExpand(keys)}
-      />
-
+          <section className="said">
+            <div>
+              <span className="keys-label">Already said</span>
+              <p>{alreadySaid.length ? alreadySaid.join(' · ') : 'Nothing spoken yet'}</p>
+            </div>
+            <button type="button" onClick={() => setAlreadySaid([])}>
+              Reset turn
+            </button>
+          </section>
+        </div>
+      )}
+      {view === 'suggestions' && (
+        <CandidateBar candidates={candidates} loading={loading} target={gaze.target} onPick={pickCandidate} />
+      )}
+      {view === 'phrases' && (
+        <section className="quick" aria-label="Quick phrases">
+          {QUICK_PHRASES[language].map((phrase) => {
+            const id = 'quick-' + phrase.id
+            const progress = gaze.target?.id === id ? gaze.target.progress : 0
+            return (
+              <button
+                key={phrase.id}
+                type="button"
+                className="quick-btn"
+                data-gaze-id={id}
+                onClick={() => void speak(phrase.native)}
+              >
+                <span className="dwell-fill" style={{ transform: 'scaleX(' + progress + ')' }} />
+                <strong>{phrase.native}</strong>
+                <span>{phrase.roman}</span>
+              </button>
+            )
+          })}
+        </section>
+      )}
+      {(view === 'suggestions' || view === 'phrases') && (
+        <button
+          className="key action back"
+          data-gaze-id="back"
+          onClick={() => {
+            expandSeq.current++
+            setView('keys')
+            setStatus('')
+          }}
+        >
+          <span
+            className="dwell-fill"
+            style={{ transform: 'scaleX(' + (gaze.target?.id === 'back' ? gaze.target.progress : 0) + ')' }}
+          />
+          Back to keyboard
+        </button>
+      )}
+      {view === 'keys' && (
+        <DwellKeyboard
+          target={gaze.target}
+          onLetter={appendLetter}
+          onSpace={addSpace}
+          onBackspace={backspace}
+          onClear={clearKeys}
+          onSpellHint={startSpellHint}
+          onPhrases={() => setView('phrases')}
+          onExpand={() => {
+            if (!keys.trim()) {
+              setView('keys')
+              setStatus('Enter letters before you expand.')
+              return
+            }
+            setCandidates([])
+            void runExpand(keys)
+            setView('suggestions')
+          }}
+        />
+      )}
       <VocabularyDrawer
         open={vocabOpen}
         words={vocabulary}
         onClose={() => setVocabOpen(false)}
         onChange={setVocabulary}
       />
-
       <LanguagePicker
         open={languageOpen}
         language={language}
         target={gaze.target}
         onSelect={(next) => {
-          setLanguage(next)
           setLanguageOpen(false)
+          if (next === language) return
+          expandSeq.current++
+          setLoading(false)
+          setCandidates([])
+          if (view === 'suggestions') {
+            setView('keys')
+            setStatus('')
+          }
+          setLanguage(next)
         }}
         onClose={() => setLanguageOpen(false)}
-      />
-
-      <CalibrationModal
-        open={calibrationOpen}
-        onRecord={gaze.recordCalibrationPoint}
-        onReset={gaze.resetCalibration}
-        onClose={() => {
-          setCalibrationOpen(false)
-          gaze.setCalibrating(false)
-        }}
       />
     </div>
   )
