@@ -8,6 +8,8 @@ import { useWebGazer } from './hooks/useWebGazer'
 import { expandKeys, speakText, transcribePartner } from './lib/api'
 import { QUICK_PHRASES, languageOption } from './lib/phrases'
 import type { Candidate, LanguageMode } from './lib/types'
+import type { Point } from './lib/calibration'
+import { afterSpeech, emptyConversation, expansionInput } from './lib/conversation'
 import './App.css'
 
 const VOCAB_KEY = 'iksha.vocabulary'
@@ -27,8 +29,11 @@ function loadVocabulary(): string[] {
 
 export default function App() {
   const [language, setLanguage] = useState<LanguageMode>('hindi')
-  const [partner, setPartner] = useState('')
-  const [alreadySaid, setAlreadySaid] = useState<string[]>([])
+  const [turn, setTurn] = useState(emptyConversation)
+  const { partner, alreadySaid } = turn
+  const setPartner = (value: string) => setTurn((current) => ({ ...current, partner: value }))
+  const spelledFirstWord = useRef(false)
+  const speaking = useRef(false)
   const [keys, setKeys] = useState('')
   const [spellMode, setSpellMode] = useState(false)
   const [candidates, setCandidates] = useState<Candidate[]>([])
@@ -40,7 +45,8 @@ export default function App() {
   const [gazePaused, setGazePaused] = useState(false)
   const [calibrationOpen, setCalibrationOpen] = useState(false)
   const [started, setStarted] = useState(false)
-  const [calibrated, setCalibrated] = useState(false)
+  const [offset, setOffset] = useState<Point | null>(null)
+  const calibrated = offset !== null
   const [view, setView] = useState<'keys' | 'phrases' | 'suggestions' | 'settings'>('keys')
   const readout = useRef<HTMLSpanElement>(null)
   const [listening, setListening] = useState(false)
@@ -67,9 +73,7 @@ export default function App() {
       setStatus('')
       try {
         const result = await expandKeys({
-          keys: trimmed,
-          partner,
-          alreadySaid,
+          ...expansionInput(turn, trimmed, spelledFirstWord.current),
           vocabulary,
           language,
         })
@@ -83,7 +87,7 @@ export default function App() {
         if (seq === expandSeq.current) setLoading(false)
       }
     },
-    [alreadySaid, language, partner, vocabulary],
+    [turn, language, vocabulary],
   )
 
   useEffect(() => {
@@ -92,10 +96,13 @@ export default function App() {
 
   const speak = useCallback(
     async (text: string) => {
+      if (speaking.current) return
+      speaking.current = true
       setStatus('Speaking…')
       try {
         await speakText(text, language)
-        setAlreadySaid((items) => [...items, text])
+        setTurn((current) => afterSpeech(current, turn, text))
+        spelledFirstWord.current = false
         setView('keys')
         setKeys('')
         setCandidates([])
@@ -103,9 +110,11 @@ export default function App() {
         setStatus('')
       } catch (error) {
         setStatus(error instanceof Error ? error.message : 'Could not speak')
+      } finally {
+        speaking.current = false
       }
     },
-    [language],
+    [language, turn],
   )
 
   const pickCandidate = useCallback(
@@ -126,27 +135,42 @@ export default function App() {
   }, [])
 
   const backspace = useCallback(() => {
+    if (keys.length <= 1 && !spellMode) spelledFirstWord.current = false
     setKeys((current) => current.slice(0, -1))
-  }, [])
+  }, [keys, spellMode])
 
   const clearKeys = useCallback(() => {
+    spelledFirstWord.current = false
     setKeys('')
     setCandidates([])
     setSpellMode(false)
   }, [])
 
   const startSpellHint = useCallback(() => {
+    if (!keys) spelledFirstWord.current = true
     setSpellMode(true)
     setKeys((current) => {
       if (!current || current.endsWith(' ')) return current
       return current + ' '
     })
-  }, [])
+  }, [keys])
+
+  useEffect(() => {
+    if (!calibrated || calibrationOpen) return
+    const invalidate = () => {
+      setOffset(null)
+      setStatus('Window size changed. Calibrate gaze again.')
+    }
+    window.addEventListener('resize', invalidate)
+    return () => window.removeEventListener('resize', invalidate)
+  }, [calibrated, calibrationOpen])
 
   const gaze = useWebGazer({
     dwellMs,
     start: started,
-    enabled: calibrated && !gazePaused && !calibrationOpen && !vocabOpen && (view !== 'settings' || languageOpen),
+    offset,
+    enabled:
+      calibrated && !gazePaused && !calibrationOpen && !vocabOpen && (view !== 'settings' || languageOpen),
     targetScope: languageOpen ? '.language-overlay' : undefined,
   })
 
@@ -290,10 +314,10 @@ export default function App() {
   if (calibrationOpen && gaze.ready)
     return (
       <CalibrationModal
-        onClose={(done) => {
+        onClose={(correction) => {
           setCalibrationOpen(false)
-          setCalibrated(done)
-          if (done) setView('keys')
+          setOffset(correction)
+          if (correction) setView('keys')
           setGazePaused(false)
         }}
       />
@@ -316,7 +340,9 @@ export default function App() {
           >
             <span
               className="dwell-fill"
-              style={{ transform: 'scaleX(' + (gaze.target?.id === 'lang-open' ? gaze.target.progress : 0) + ')' }}
+              style={{
+                transform: 'scaleX(' + (gaze.target?.id === 'lang-open' ? gaze.target.progress : 0) + ')',
+              }}
             />
             <strong lang={selectedLanguage.code}>{selectedLanguage.native}</strong>
           </button>
@@ -332,6 +358,7 @@ export default function App() {
                 setStatus('Allow camera access, then reload the page.')
                 return
               }
+              setStatus('')
               setStarted(true)
               setCalibrationOpen(true)
             }}
@@ -396,7 +423,7 @@ export default function App() {
               {listening ? 'Stop listening' : 'Push to listen'}
             </button>
             <label className="partner-field">
-              Partner
+              Partner · next reply only
               <input
                 value={partner}
                 onChange={(event) => setPartner(event.target.value)}
@@ -413,7 +440,7 @@ export default function App() {
               <span className="keys-label">Already said</span>
               <p>{alreadySaid.length ? alreadySaid.join(' · ') : 'Nothing spoken yet'}</p>
             </div>
-            <button type="button" onClick={() => setAlreadySaid([])}>
+            <button type="button" onClick={() => setTurn(emptyConversation())}>
               Reset turn
             </button>
           </section>

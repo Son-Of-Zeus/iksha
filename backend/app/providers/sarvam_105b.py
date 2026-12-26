@@ -45,7 +45,11 @@ Produce 8 to 10 diverse, natural candidates that fit the conversation.
   no diacritics), words separated by spaces. Romanize every word, including native-script words.
 - english_gloss: short English meaning.
 
-Use Partner, Already said, Vocabulary, and Language.
+Match the current Keys in order first. Partner is the current unanswered message.
+Already said is the user's completed speech, never a new question to answer.
+When Partner is (none), start a new utterance. It can be a follow-up question.
+For example, after "मैं ठीक हूँ", Hindi keys a k h can mean "आप कैसे हैं?" (aap kaise hain).
+Never sacrifice a key match to repeat a previous answer.
 Prefer personal vocabulary words when they fit the keys.
 Keep sentences short, speakable, and appropriate for talking with family, caregivers, or staff.
 Do not add explanations outside the JSON.

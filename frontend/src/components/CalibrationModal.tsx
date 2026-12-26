@@ -1,23 +1,41 @@
 import { useEffect, useRef, useState } from 'react'
 import webgazer from 'webgazer'
 import { showPrediction } from '../lib/prediction'
-import { calibrationSampler, center } from '../lib/calibration'
+import {
+  assessCalibration,
+  calibrationSampler,
+  center,
+  createTracker,
+  type Check,
+  type Point,
+} from '../lib/calibration'
 import { homeKeys, letterKeys } from '../lib/keyboard'
 
-const total = homeKeys.length + letterKeys.length
+const training = homeKeys.length + letterKeys.length
+// Revisit the corners, middle and Delete, then cross both rows of letters.
+const checks = [
+  ...[4, 0, 8, 2, 6, 7].map((index) => ({ letters: false, index })),
+  ...[2, 3, 1].map((index) => ({ letters: true, index })),
+]
+const minimumHits = 7
 
-export function CalibrationModal({ onClose }: { onClose: (done: boolean) => void }) {
+export function CalibrationModal({ onClose }: { onClose: (offset: Point | null) => void }) {
+  const results = useRef<Check[]>([])
+  const [report, setReport] = useState<ReturnType<typeof assessCalibration> | null>(null)
   const [step, setStep] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [missing, setMissing] = useState(false)
   const marker = useRef<HTMLSpanElement>(null)
   const dot = useRef<HTMLDivElement>(null)
-  const done = step === total
-  const letters = step >= homeKeys.length && !done
+  const check = checks[step - training]
+  const letters = !report && (check?.letters ?? step >= homeKeys.length)
   const labels = letters ? letterKeys : homeKeys
-  const index = letters ? step - homeKeys.length : step
+  const index = report ? -1 : (check?.index ?? (letters ? step - homeKeys.length : step))
+  const passed = report && report.hits >= minimumHits
 
   function restart() {
+    results.current = []
+    setReport(null)
     setAttempt((value) => value + 1)
     setStep(0)
     setMissing(false)
@@ -30,18 +48,25 @@ export function CalibrationModal({ onClose }: { onClose: (done: boolean) => void
 
   useEffect(() => {
     let disposed = false
-    const sample = calibrationSampler(performance.now())
+    const sample = calibrationSampler(performance.now(), check ? 5 : 3)
+    const samples: Point[] = []
+    const track = report && createTracker(report.offset)
     async function start() {
       if (step === 0) await webgazer.clearData()
       if (disposed) return
       webgazer.setGazeListener((data) => {
-        if (done) {
-          showPrediction(dot.current, data)
+        if (track) {
+          showPrediction(dot.current, track(data, performance.now()))
           return
         }
-        const target = marker.current
+        const target = marker.current?.parentElement
         if (!target || document.hidden) return
         const result = sample(performance.now(), () => {
+          if (check) {
+            if (!data || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return false
+            samples.push({ x: data.x, y: data.y })
+            return true
+          }
           const { x, y } = center(target.getBoundingClientRect())
           // Predictions are null until the first training sample. Check that
           // WebGazer actually accepted eye features before advancing.
@@ -52,7 +77,15 @@ export function CalibrationModal({ onClose }: { onClose: (done: boolean) => void
         })
         if (!result) return
         setMissing(result === 'missing')
-        if (result === 'complete') setStep((value) => value + 1)
+        if (result !== 'complete') return
+        if (check) {
+          results.current.push({ bounds: target.getBoundingClientRect(), samples })
+          if (results.current.length === checks.length) {
+            setReport(assessCalibration(results.current))
+            return
+          }
+        }
+        setStep((value) => value + 1)
       })
     }
     void start()
@@ -60,7 +93,7 @@ export function CalibrationModal({ onClose }: { onClose: (done: boolean) => void
       disposed = true
       webgazer.clearGazeListener()
     }
-  }, [attempt, step, done])
+  }, [attempt, step, check, report])
 
   return (
     <div className="app calibration" role="dialog" aria-modal="true" aria-label="Gaze calibration">
@@ -68,18 +101,28 @@ export function CalibrationModal({ onClose }: { onClose: (done: boolean) => void
         <h1>Iksha</h1>
         <div className="header-actions">
           <button onClick={restart}>Restart</button>
-          <button onClick={() => onClose(done)}>{done ? 'Done' : 'Cancel'}</button>
+          <button onClick={() => onClose(passed ? report.offset : null)}>{passed ? 'Done' : 'Cancel'}</button>
         </div>
       </header>
       <div className="keys-readout" aria-live="polite">
-        <span>{done ? 'Check the blue dot' : missing ? 'Eyes not detected' : 'Follow the gold dot'}</span>
+        <span>
+          {report
+            ? `${report.hits} of ${checks.length} targets matched`
+            : missing
+              ? 'Eyes not detected'
+              : 'Follow the gold dot'}
+        </span>
       </div>
       <div className="status">
-        {done
-          ? 'Look at several keys. Choose Done or Restart.'
+        {report
+          ? passed
+            ? 'Check the blue dot. Choose Done or Restart.'
+            : 'Need 7 matches. Keep your head still and select Restart.'
           : missing
             ? 'Face the camera. Keep your eyes visible.'
-            : `${letters ? 'Letters' : 'Keyboard'} · ${step + 1} of ${total} · No clicks needed`}
+            : check
+              ? `Accuracy check · ${step - training + 1} of ${checks.length} · Follow the dot`
+              : `${letters ? 'Letters' : 'Keyboard'} · ${step + 1} of ${training} · No clicks needed`}
       </div>
       <section className={'keyboard' + (letters ? ' subpage' : '')}>
         {labels.map((label, i) => (
@@ -88,7 +131,7 @@ export function CalibrationModal({ onClose }: { onClose: (done: boolean) => void
           </div>
         ))}
       </section>
-      {done && <div className="gaze-dot" hidden ref={dot} aria-hidden="true" />}
+      {report && <div className="gaze-dot" hidden ref={dot} aria-hidden="true" />}
     </div>
   )
 }

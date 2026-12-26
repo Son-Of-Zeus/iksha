@@ -90,6 +90,10 @@ If `SARVAM_API_KEY` is missing, Sarvam routes return HTTP 503.
 
 Select **Calibrate gaze** and allow camera access. Follow the gold dot without clicking.
 It moves across the nine group and action keys, then the six letter and Back positions.
+Keep following the gold dot for nine accuracy checks on both layouts.
+The app checks five predictions per target and corrects a consistent offset only if it helps.
+At least seven targets must match to enable gaze typing. If fewer match, adjust your position
+and select **Restart**. Select **Cancel** to use clicks or the physical keyboard.
 Check that the blue tracking dot follows your gaze across several keys. This preview cannot type.
 Select **Done** to start typing or **Restart** to repeat calibration.
 Recalibrate after moving the camera or resizing the window. Hold your gaze on a key until its bar fills (900 ms by default).
@@ -98,6 +102,15 @@ Use **Settings** to change the dwell time or partner context. Use the language b
 Try **FGHIJ → H → FGHIJ → I**. The display should show `hi`. Select **Delete** to get `h`.
 You can also click the keys. This test needs no API key.
 Choose **More → Expand** to request suggestions or **More → Phrases** for quick replies.
+
+### Ask a question back
+
+With Hindi selected, enter “How are you?” in the Partner field. Type `mth` and select
+**More → Expand**. Choose “मैं ठीक हूँ” if offered. When playback starts, the Partner field clears.
+Type `akh` for “आप कैसे हैं?” and expand again. The app accepts `a k h` too.
+Use **More → Spell word** for a single complete word such as `paani`.
+Only the most recent reply provides context for a follow-up. A new Partner message starts a fresh turn.
+**Reset turn** clears the Partner field and spoken history.
 
 ### Hindi and Hinglish example
 

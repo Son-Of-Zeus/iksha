@@ -1,3 +1,4 @@
+import { createTracker, type Point } from '../lib/calibration'
 import { showPrediction } from '../lib/prediction'
 import { useEffect, useRef, useState } from 'react'
 import { createDwell } from '../lib/dwell'
@@ -11,6 +12,7 @@ export interface GazeTarget {
 interface Options {
   dwellMs: number
   enabled: boolean
+  offset: Point | null
   start: boolean
   targetScope?: string
 }
@@ -40,7 +42,7 @@ function stopWebGazer() {
   }
 }
 
-export function useWebGazer({ dwellMs, enabled, start, targetScope }: Options) {
+export function useWebGazer({ dwellMs, enabled, offset, start, targetScope }: Options) {
   const dot = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -82,11 +84,12 @@ export function useWebGazer({ dwellMs, enabled, start, targetScope }: Options) {
   }, [start])
 
   useEffect(() => {
-    if (!ready || !enabled) return
+    if (!ready || !enabled || !offset) return
     const cursor = dot.current
     const sample = createDwell()
+    const track = createTracker(offset)
     webgazer.setGazeListener((data) => {
-      const point = showPrediction(cursor, data)
+      const point = showPrediction(cursor, track(data, performance.now()))
       const hit = point && gazeElement(point.x, point.y)
       const element = targetScope && !hit?.closest(targetScope) ? null : hit
       const result = sample(element?.dataset.gazeId ?? null, performance.now(), dwellMs)
@@ -102,7 +105,7 @@ export function useWebGazer({ dwellMs, enabled, start, targetScope }: Options) {
         // ignore
       }
     }
-  }, [ready, enabled, dwellMs, targetScope])
+  }, [ready, enabled, offset, dwellMs, targetScope])
 
   return { ready, error, target, dot }
 }

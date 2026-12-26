@@ -78,9 +78,10 @@ async def rerank_candidates(
         QUESTION_ID: {
             "type": "choice",
             "instructions": (
-                "Which candidate is the sentence the AAC user most likely meant, "
-                "given the conversation partner, what the user already said, "
-                "their personal vocabulary, the language, and the gaze-typed keys?"
+                "Choose the most likely sentence matching the current keys in order. "
+                "Use language, vocabulary and any current partner message to resolve ties. "
+                "Already_said is completed speech. An empty partner permits a new topic "
+                "or a follow-up question, including asking the same question back."
             ),
             "criteria": criteria,
         }

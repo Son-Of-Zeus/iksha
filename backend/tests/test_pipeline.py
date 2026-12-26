@@ -245,3 +245,15 @@ def test_speech_routes_require_key(monkeypatch: pytest.MonkeyPatch) -> None:
     for response in responses:
         assert response.status_code == 503
         assert "SARVAM_API_KEY" in response.json()["detail"]
+
+
+def test_reciprocal_question_matches_new_initials() -> None:
+    from app.phonetic import filter_candidates
+
+    choices = [{"romanized_text": "main theek hoon"}, {"romanized_text": "aap kaise hain"}]
+    answer, fallback = filter_candidates("m t h", choices)
+    assert not fallback
+    assert [row["romanized_text"] for row in answer] == ["main theek hoon"]
+    followup, fallback = filter_candidates("a k h", choices)
+    assert not fallback
+    assert [row["romanized_text"] for row in followup] == ["aap kaise hain"]
