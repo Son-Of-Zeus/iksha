@@ -1,10 +1,90 @@
 # Iksha
 
-Iksha is an Indian-language and English eye-gaze AAC communicator. A person gaze-types short romanized initials on a grouped keyboard. Iksha expands those keys into full sentences in 10 Indian languages plus English, ranks the best matches, and speaks the chosen sentence aloud.
+[Open Iksha](https://iksha-psi.vercel.app) · [Calibrate gaze](#calibrate-gaze) · [Developer guide](#developer-guide)
 
-Track: Open Initiative, Sarvam Year-End Hackathon.
+Iksha helps you speak in 10 Indian languages and English. Enter the first letter of each word. Iksha suggests up to three sentences. Select one to speak it aloud.
 
-## What it does
+## How to use Iksha
+
+### Try your first reply
+
+You can start with a mouse or physical keyboard. You only need the camera for gaze typing.
+
+1. Open Iksha and turn on your speakers. Use the language button at the top to select **Hindi**.
+2. Enter `m p c` for *mujhe paani chahiye* (“I want water”). You can also type `mpc`.
+3. Select **More → Expand**. Read the suggestions before you select one.
+4. Select **मुझे पानी चाहिए** if it appears. Iksha speaks the sentence and clears the letters.
+
+If no suggestion fits, select **Back to keyboard** to edit your letters. To speak a ready-made reply without typing, select **More → Phrases**, then select a phrase.
+
+### Calibrate gaze
+
+Calibration teaches Iksha where you are looking. Set the window size first. Sit in a comfortable position with your face in view of the camera.
+
+1. Select **Calibrate gaze** and allow camera access.
+2. Keep your head still. Look at the **gold dot** until it moves. Follow it without clicking.
+3. Follow the dot across nine positions on the main keyboard and six on the letter keyboard.
+4. Keep following the dot for **nine accuracy checks** across both layouts.
+5. Check the score. You need **at least 7 of 9 matches**. If you get fewer, adjust your position and select **Restart**. Select **Cancel** to continue with a mouse or keyboard.
+6. In the preview, look at several keys. Check that the blue dot follows your gaze and the correct key bar fills. The preview cannot type.
+7. Select **Done** to start typing. If the wrong bars fill, select **Restart**.
+
+### Type with your eyes
+
+Look at a key until its bar fills. This time is called *dwell time*. First select a group, then select a letter.
+
+| To do this | Select these keys |
+| --- | --- |
+| Type `hi` | **FGHIJ → H**, then **FGHIJ → I** |
+| Return from a group without typing | **Back** |
+| Remove the last character | **Delete** |
+| Separate initials | **Space** |
+| Clear the draft | **More → Clear all → Clear all text** |
+| Get suggestions | **More → Expand** |
+
+Use **Pause gaze** to take a break. Select **Resume gaze** to continue. Gaze selection is off in **Settings**. Use a mouse or ask a partner to change settings.
+
+### Fix gaze tracking
+
+| What you see | What to do |
+| --- | --- |
+| **Camera off** | Allow camera access for this site in your browser. Reload the page. |
+| **Eyes not detected** | Face the camera. Make sure both eyes are visible and your face is well lit. |
+| The wrong key fills | Select **Recalibrate**. Repeat calibration if you move the camera, change position, or resize the window. |
+| Keys activate too soon or too slowly | Open **Settings → Dwell**. Increase the time to prevent accidental selections. Decrease it to select faster. The default is 900 ms. The range is 600–1,500 ms. |
+
+### Reply to a partner
+
+1. Open **Settings**. Type the question in **Partner · next reply only**, or select **Push to listen** and allow microphone access.
+2. If you record the question, select **Stop listening** when the speaker finishes. Check the transcript and correct any errors.
+3. Select **Keyboard**. Enter your initials and select **More → Expand**.
+4. Select a reply. When speech starts, Iksha clears the partner message and adds your reply to **Already said**.
+
+For example, enter “How are you?” as the partner message. With Hindi selected, try `mth` for “मैं ठीक हूँ” (“I am fine”). Then try `akh` for “आप कैसे हैं?” (“How are you?”).
+
+For a follow-up, Iksha uses only your last spoken reply as context. A new partner message takes its place. Select **Settings → Reset turn** to clear the partner message and spoken history.
+
+### Improve suggestions
+
+- **Spell a word.** Enter `m`, select **More → Spell word**, type `paani`, press **Space**, then type `c`. Expand `m paani c` to give Iksha a clearer hint.
+- **Mix languages.** Select Hinglish and try `m w c` for “मुझे water चाहिए”. Hinglish and Tanglish support English words in Hindi and Tamil sentences.
+- **Add familiar words.** Open **Settings → Personal vocabulary**. Enter a name or place and select **Add**. Select **Remove** to delete it. Iksha sends these words with every request for suggestions.
+
+### Physical keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| `A`–`Z` | Enter a letter. |
+| `Space` | Separate initials or finish a spelled word. |
+| `Backspace` | Delete the last character. |
+| `Escape` | Leave suggestions or phrases. On the keyboard, clear the draft. |
+| `1`, `2`, `3` | Speak the corresponding suggestion. |
+
+## Developer guide
+
+Iksha is an augmentative and alternative communication (AAC) project for the Open Initiative track of the Sarvam Year-End Hackathon.
+
+### How it works
 
 1. The conversation partner's speech is captured with a push-to-listen button and transcribed by Saaras.
 2. The user enters initials, or a spelled hint word after a miss, with webcam gaze dwell (WebGazer.js) or the physical keyboard.
@@ -15,7 +95,7 @@ Track: Open Initiative, Sarvam Year-End Hackathon.
 
 Mayura / Translate is not part of v1. There is no mouse-dwell cursor mode. Gaze dwell works on the on-screen keyboard, and the physical keyboard can type the same keys.
 
-## Architecture
+### Architecture
 
 ```
 Push-to-listen mic -> POST /api/stt -> Saaras -> Partner context
@@ -33,10 +113,9 @@ Personal vocabulary + Already said -------------+
 
 The expansion step sits behind an `ExpansionProvider` interface so a later `sarvam-30b` LoRA provider can be added without changing the routes.
 
+### Language codes
 
-## Languages
-
-The language button opens a gaze-friendly grid. Supported languages:
+The language picker supports these languages.
 
 | Language | Native name | Sarvam code | Code-mixed hint |
 | --- | --- | --- | --- |
@@ -54,7 +133,7 @@ The language button opens a gaze-friendly grid. Supported languages:
 
 Sarvam uses `od-IN` for Odia. If `POST /api/stt` receives `or-IN`, it is mapped to `od-IN`. When no `language_code` is sent, Saaras auto-detects the partner's language (`unknown`).
 
-## Local setup
+### Local setup
 
 Python 3.11+ and Node 20+ are required.
 
@@ -86,7 +165,7 @@ Open http://localhost:5173. The Vite dev server proxies `/api` to http://localho
 
 If `SARVAM_API_KEY` is missing, Sarvam routes return HTTP 503.
 
-## Deploy to Vercel
+### Deploy to Vercel
 
 Use the repository root as the Vercel project directory. The build serves
 `frontend/dist` and sends `/api/*` requests to FastAPI through `api/index.py`.
@@ -103,60 +182,17 @@ Use the repository root as the Vercel project directory. The build serves
 The health check confirms that settings exist. It does not call Sarvam.
 Anyone with access to the API can use your Sarvam credits.
 
-## Keyboard
-
-Select **Calibrate gaze** and allow camera access. Follow the gold dot without clicking.
-It moves across the nine group and action keys, then the six letter and Back positions.
-Keep following the gold dot for nine accuracy checks on both layouts.
-The app checks five predictions per target and corrects a consistent offset only if it helps.
-At least seven targets must match to enable gaze typing. If fewer match, adjust your position
-and select **Restart**. Select **Cancel** to use clicks or the physical keyboard.
-Check that the blue tracking dot follows your gaze across several keys. This preview cannot type.
-Select **Done** to start typing or **Restart** to repeat calibration.
-Recalibrate after moving the camera or resizing the window. Hold your gaze on a key until its bar fills (900 ms by default).
-Use **Settings** to change the dwell time or partner context. Use the language button in the header to change languages.
-
-Try **FGHIJ → H → FGHIJ → I**. The display should show `hi`. Select **Delete** to get `h`.
-You can also click the keys. This test needs no API key.
-Choose **More → Expand** to request suggestions or **More → Phrases** for quick replies.
-
-### Ask a question back
-
-With Hindi selected, enter “How are you?” in the Partner field. Type `mth` and select
-**More → Expand**. Choose “मैं ठीक हूँ” if offered. When playback starts, the Partner field clears.
-Type `akh` for “आप कैसे हैं?” and expand again. The app accepts `a k h` too.
-Use **More → Spell word** for a single complete word such as `paani`.
-Only the most recent reply provides context for a follow-up. A new Partner message starts a fresh turn.
-**Reset turn** clears the Partner field and spoken history.
-
-### Hindi and Hinglish example
-
-Select Hindi from the language picker. In **Settings**, use **Push to listen** to record “क्या चाहिए?” and stop the recording.
-Check the partner transcript. Return to **Keyboard**, enter `m p c` with spaces, then choose **More → Expand**.
-Select “मुझे पानी चाहिए” if it appears. Check the audio and **Already said** in Settings.
-For a second run, reset the turn and choose Hinglish. Use `m w c` for “मुझे water चाहिए”.
-Both modes use Hindi speech. Hinglish allows English words in Latin script. Suggestions can vary.
-
-### Physical keyboard
-
-- `a`-`z` add letters
-- `Space` separates initials or finishes a spelled hint word
-- `Backspace` deletes
-- `Escape` clears the key sequence
-- `1`, `2`, `3` speak the matching candidate
-
-**More → Spell word** starts a new word in the key sequence so a full word can be typed, for example `m paani c`.
-
-## Tests
+### Tests
 
 ```bash
 cd backend
 .venv/bin/python -m pytest -q
 cd ../frontend
+node --test tests/*.test.mjs
 npm run build
 ```
 
-## API
+### API
 
 - `GET /api/health`
 - `POST /api/stt` accepts a multipart `file` and an optional `language_code`. It calls Saaras v4 in transcribe mode and returns the transcript, request ID, and detected language details. The REST limit is 30 seconds. [Sarvam STT API reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe)
