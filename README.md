@@ -86,6 +86,23 @@ Open http://localhost:5173. The Vite dev server proxies `/api` to http://localho
 
 If `SARVAM_API_KEY` is missing, Sarvam routes return HTTP 503.
 
+## Deploy to Vercel
+
+Use the repository root as the Vercel project directory. The build serves
+`frontend/dist` and sends `/api/*` requests to FastAPI through `api/index.py`.
+
+1. Run `vercel link` from the repository root and select the project.
+2. Set `SARVAM_API_KEY` as a production secret in Vercel. Set
+   `SARVAM_TTS_MODEL` to the model available to your account.
+3. Connect the GitHub repository in Vercel and set the production branch to `main`.
+   Push to `main` to deploy. After a change to environment variables,
+   redeploy from Vercel or run `vercel deploy --prod`.
+4. Open `/api/health` on the production site. Check that
+   `api_key_configured` and `tts_configured` are both true.
+
+The health check confirms that settings exist. It does not call Sarvam.
+Anyone with access to the API can use your Sarvam credits.
+
 ## Keyboard
 
 Select **Calibrate gaze** and allow camera access. Follow the gold dot without clicking.
