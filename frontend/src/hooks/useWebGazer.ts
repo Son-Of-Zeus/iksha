@@ -1,7 +1,7 @@
-import { createTracker, type Point } from '../lib/calibration'
+import type { Point } from '../lib/calibration'
 import { showPrediction } from '../lib/prediction'
 import { useEffect, useRef, useState } from 'react'
-import { createDwell } from '../lib/dwell'
+import { createGazeSelection } from '../lib/gazeSelection'
 import webgazer from 'webgazer'
 
 export interface GazeTarget {
@@ -15,12 +15,6 @@ interface Options {
   offset: Point | null
   start: boolean
   targetScope?: string
-}
-
-function gazeElement(x: number, y: number): HTMLElement | null {
-  const node = document.elementFromPoint(x, y)
-  if (!(node instanceof Element)) return null
-  return node.closest('[data-gaze-id]') as HTMLElement | null
 }
 
 // WebGazer stores its video and prediction loop in a module-wide singleton.
@@ -86,16 +80,8 @@ export function useWebGazer({ dwellMs, enabled, offset, start, targetScope }: Op
   useEffect(() => {
     if (!ready || !enabled || !offset) return
     const cursor = dot.current
-    const sample = createDwell()
-    const track = createTracker(offset)
-    webgazer.setGazeListener((data) => {
-      const point = showPrediction(cursor, track(data, performance.now()))
-      const hit = point && gazeElement(point.x, point.y)
-      const element = targetScope && !hit?.closest(targetScope) ? null : hit
-      const result = sample(element?.dataset.gazeId ?? null, performance.now(), dwellMs)
-      setTarget(result)
-      if (result?.fire) element?.click()
-    })
+    const select = createGazeSelection(cursor, offset, dwellMs, 'typing', targetScope)
+    webgazer.setGazeListener((data) => setTarget(select(data, performance.now())))
     return () => {
       try {
         showPrediction(cursor, null)

@@ -314,6 +314,7 @@ export default function App() {
   if (calibrationOpen && gaze.ready)
     return (
       <CalibrationModal
+        dwellMs={dwellMs}
         onClose={(correction) => {
           setCalibrationOpen(false)
           setOffset(correction)

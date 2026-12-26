@@ -1,4 +1,5 @@
-// Ignore short excursions, but only count time between consecutive matches.
+// A camera may only produce a few predictions per second. Pause on brief
+// losses and cap credit per frame so a slow camera still needs several hits.
 export function createDwell() {
   let active: string | null = null
   let lastMatch = 0
@@ -9,7 +10,8 @@ export function createDwell() {
 
   return (id: string | null, now: number, duration: number) => {
     if (now < resumeAt) return null
-    if (now - lastMatch > 300 || (active !== id && now - lastMatch >= 160)) {
+    const gap = now - lastMatch
+    if (gap > 550 || (id && active !== id && gap >= 160)) {
       active = null
       locked = false
       elapsed = 0
@@ -18,7 +20,7 @@ export function createDwell() {
       interrupted = true
       return null
     }
-    if (active && !interrupted) elapsed += now - lastMatch
+    if (active && !interrupted) elapsed += Math.min(gap, 250)
     active = id
     lastMatch = now
     interrupted = false

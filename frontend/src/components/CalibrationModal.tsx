@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import webgazer from 'webgazer'
-import { showPrediction } from '../lib/prediction'
-import {
-  assessCalibration,
-  calibrationSampler,
-  center,
-  createTracker,
-  type Check,
-  type Point,
-} from '../lib/calibration'
+import { createGazeSelection } from '../lib/gazeSelection'
+import type { GazeTarget } from '../hooks/useWebGazer'
+import { assessCalibration, calibrationSampler, center, type Check, type Point } from '../lib/calibration'
 import { homeKeys, letterKeys } from '../lib/keyboard'
 
 const training = homeKeys.length + letterKeys.length
@@ -19,7 +13,14 @@ const checks = [
 ]
 const minimumHits = 7
 
-export function CalibrationModal({ onClose }: { onClose: (offset: Point | null) => void }) {
+export function CalibrationModal({
+  dwellMs,
+  onClose,
+}: {
+  dwellMs: number
+  onClose: (offset: Point | null) => void
+}) {
+  const [preview, setPreview] = useState<GazeTarget | null>(null)
   const results = useRef<Check[]>([])
   const [report, setReport] = useState<ReturnType<typeof assessCalibration> | null>(null)
   const [step, setStep] = useState(0)
@@ -36,6 +37,7 @@ export function CalibrationModal({ onClose }: { onClose: (offset: Point | null) 
   function restart() {
     results.current = []
     setReport(null)
+    setPreview(null)
     setAttempt((value) => value + 1)
     setStep(0)
     setMissing(false)
@@ -50,13 +52,13 @@ export function CalibrationModal({ onClose }: { onClose: (offset: Point | null) 
     let disposed = false
     const sample = calibrationSampler(performance.now(), check ? 5 : 3)
     const samples: Point[] = []
-    const track = report && createTracker(report.offset)
+    const select = report && createGazeSelection(dot.current, report.offset, dwellMs, 'preview')
     async function start() {
       if (step === 0) await webgazer.clearData()
       if (disposed) return
       webgazer.setGazeListener((data) => {
-        if (track) {
-          showPrediction(dot.current, track(data, performance.now()))
+        if (select) {
+          setPreview(select(data, performance.now()))
           return
         }
         const target = marker.current?.parentElement
@@ -93,7 +95,7 @@ export function CalibrationModal({ onClose }: { onClose: (offset: Point | null) 
       disposed = true
       webgazer.clearGazeListener()
     }
-  }, [attempt, step, check, report])
+  }, [attempt, step, check, report, dwellMs])
 
   return (
     <div className="app calibration" role="dialog" aria-modal="true" aria-label="Gaze calibration">
@@ -116,7 +118,7 @@ export function CalibrationModal({ onClose }: { onClose: (offset: Point | null) 
       <div className="status">
         {report
           ? passed
-            ? 'Check the blue dot. Choose Done or Restart.'
+            ? 'Fill a key bar to test. Select Done to type.'
             : 'Need 7 matches. Keep your head still and select Restart.'
           : missing
             ? 'Face the camera. Keep your eyes visible.'
@@ -126,7 +128,14 @@ export function CalibrationModal({ onClose }: { onClose: (offset: Point | null) 
       </div>
       <section className={'keyboard' + (letters ? ' subpage' : '')}>
         {labels.map((label, i) => (
-          <div key={label} className={'key ' + (i === index ? 'tracking' : '')}>
+          <div
+            key={label}
+            data-gaze-id={report ? label : undefined}
+            className={'key ' + (i === index || preview?.id === label ? 'tracking' : '')}
+          >
+            {preview?.id === label && (
+              <span className="dwell-fill" style={{ transform: `scaleX(${preview.progress})` }} />
+            )}
             {i === index ? <span className="calibration-dot" ref={marker} aria-label={label} /> : label}
           </div>
         ))}
