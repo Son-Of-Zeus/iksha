@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from .errors import ConfigError, UpstreamError
+from .languages import LanguageMode, language_code_for, normalize_stt_language_code
+from .translation import translate
 from .models import (
     Candidate,
     ExpandRequest,
@@ -69,16 +71,24 @@ async def health() -> HealthResponse:
 @app.post("/api/stt", response_model=SttResponse)
 async def stt(
     file: UploadFile = File(...),
+    display_language: LanguageMode | None = Form(default=None),
     language_code: str | None = Form(default=None),
 ) -> SttResponse:
     audio = await file.read()
     try:
-        return await transcribe_audio(
+        result = await transcribe_audio(
             audio=audio,
             filename=file.filename or "partner.webm",
             content_type=file.content_type,
             language_code=language_code or None,
         )
+        if display_language and result.transcript.strip():
+            source = normalize_stt_language_code(result.language_code)
+            if source == "unknown":
+                raise UpstreamError("Could not identify a supported language. Record again.", 422)
+            result.language_code = source
+            result.transcript = await translate(result.transcript, source, language_code_for(display_language))
+        return result
     except (ConfigError, UpstreamError) as exc:
         _raise(exc)
 
@@ -134,7 +144,9 @@ async def expand(payload: ExpandRequest) -> ExpandResponse:
 @app.post("/api/tts", response_model=TtsResponse)
 async def tts(payload: TtsRequest) -> TtsResponse:
     try:
-        result = await synthesize_speech(payload.text, payload.language, payload.pace)
+        target = payload.target_language or payload.language
+        text = await translate(payload.text, language_code_for(payload.language), language_code_for(target))
+        result = await synthesize_speech(text, target, payload.pace)
     except (ConfigError, UpstreamError) as exc:
         _raise(exc)
     return TtsResponse(**result)

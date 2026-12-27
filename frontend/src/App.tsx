@@ -6,7 +6,7 @@ import { LanguagePicker } from './components/LanguagePicker'
 import { VocabularyDrawer } from './components/VocabularyDrawer'
 import { useWebGazer } from './hooks/useWebGazer'
 import { expandKeys, speakText, transcribePartner } from './lib/api'
-import { QUICK_PHRASES, languageOption } from './lib/phrases'
+import { LANGUAGES, QUICK_PHRASES, languageOption } from './lib/phrases'
 import type { Candidate, LanguageMode } from './lib/types'
 import type { Point } from './lib/calibration'
 import { afterSpeech, emptyConversation, expansionInput } from './lib/conversation'
@@ -49,7 +49,10 @@ export default function App() {
   const calibrated = offset !== null
   const [view, setView] = useState<'keys' | 'phrases' | 'suggestions' | 'settings'>('keys')
   const readout = useRef<HTMLSpanElement>(null)
-  const [listening, setListening] = useState(false)
+  const [micState, setMicState] = useState<'idle' | 'starting' | 'recording' | 'processing'>('idle')
+  const listening = micState === 'recording'
+  const micBusy = micState !== 'idle'
+  const partnerLanguage = turn.partnerLanguage && languageOption(turn.partnerLanguage)
   const [languageOpen, setLanguageOpen] = useState(false)
   const selectedLanguage = languageOption(language)
 
@@ -96,11 +99,11 @@ export default function App() {
 
   const speak = useCallback(
     async (text: string) => {
-      if (speaking.current) return
+      if (speaking.current || listenInProgress.current) return
       speaking.current = true
       setStatus('Speaking…')
       try {
-        await speakText(text, language)
+        await speakText(text, language, turn.partnerLanguage)
         setTurn((current) => afterSpeech(current, turn, text))
         spelledFirstWord.current = false
         setView('keys')
@@ -215,6 +218,7 @@ export default function App() {
         backspace()
         return
       }
+      if (event.key === ' ' && target instanceof HTMLButtonElement && target.matches('.mic')) return
       if (event.key === ' ') {
         event.preventDefault()
         addSpace()
@@ -255,8 +259,14 @@ export default function App() {
       activeRecorder.stop()
       return
     }
-    if (listenInProgress.current) return
+    if (listenInProgress.current || speaking.current) return
     listenInProgress.current = true
+    setMicState('starting')
+    setStatus('Waiting for microphone…')
+    expandSeq.current++
+    setLoading(false)
+    setCandidates([])
+    if (view === 'suggestions') setView('keys')
     let stream: MediaStream | undefined
 
     try {
@@ -268,7 +278,6 @@ export default function App() {
         window.clearTimeout(stopTimer)
         recorder.stream.getTracks().forEach((track) => track.stop())
         recorderRef.current = null
-        setListening(false)
       }
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunks.push(event.data)
@@ -277,16 +286,20 @@ export default function App() {
         recorder.onstop = null
         finishRecording()
         listenInProgress.current = false
+        setMicState('idle')
         setStatus('Audio recording failed. Try again.')
       }
       recorder.onstop = async () => {
         finishRecording()
+        setMicState('processing')
         const blob = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type })
-        setStatus('Transcribing partner…')
+        setStatus('Processing speech…')
         try {
-          const result = await transcribePartner(blob)
+          const result = await transcribePartner(blob, language)
           if (result.transcript.trim()) {
-            setPartner(result.transcript)
+            const detected = LANGUAGES.find((item) => item.code === result.language_code)
+            if (!detected) throw new Error('Language unknown. Record again.')
+            setTurn((current) => ({ ...current, partner: result.transcript, partnerLanguage: detected.id }))
             setStatus('')
           } else {
             setStatus('No speech was detected. Try again.')
@@ -295,6 +308,7 @@ export default function App() {
           setStatus(error instanceof Error ? error.message : 'Transcription failed')
         } finally {
           listenInProgress.current = false
+          setMicState('idle')
         }
       }
       recorder.start()
@@ -302,11 +316,13 @@ export default function App() {
       stopTimer = window.setTimeout(() => {
         if (recorder.state === 'recording') recorder.stop()
       }, RECORDING_LIMIT_MS)
-      setListening(true)
+      setTurn((current) => ({ alreadySaid: current.alreadySaid, partner: '' }))
+      setMicState('recording')
       setStatus('Listening to partner… press again to stop.')
     } catch {
       stream?.getTracks().forEach((track) => track.stop())
       listenInProgress.current = false
+      setMicState('idle')
       setStatus('Could not start recording. Check microphone access and try again.')
     }
   }
@@ -332,7 +348,26 @@ export default function App() {
         <div className="header-actions">
           <button
             type="button"
-            className="language-button"
+            className={'mic' + (listening ? ' live' : '')}
+            data-gaze-id="mic"
+            aria-pressed={listening}
+            disabled={micBusy && !listening}
+            onClick={() => void toggleListen()}
+          >
+            <span className="dwell-fill" style={{ transform: 'scaleX(' + (gaze.target?.id === 'mic' ? gaze.target.progress : 0) + ')' }} />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              {listening ? <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" /> : (
+                <>
+                  <rect x="9" y="2" width="6" height="13" rx="3" />
+                  <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" />
+                </>
+              )}
+            </svg>
+            <span>{listening ? 'Stop' : micBusy ? 'Please wait…' : 'Push to talk'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={micBusy}
             data-gaze-id="lang-open"
             aria-label={`Change language, current language ${selectedLanguage.label}`}
             aria-haspopup="dialog"
@@ -345,15 +380,15 @@ export default function App() {
                 transform: 'scaleX(' + (gaze.target?.id === 'lang-open' ? gaze.target.progress : 0) + ')',
               }}
             />
-            <strong lang={selectedLanguage.code}>{selectedLanguage.native}</strong>
+            <span lang={selectedLanguage.code}>{selectedLanguage.native}</span>
           </button>
           {calibrated && (
             <button onClick={() => setGazePaused(!gazePaused)}>
-              {gazePaused ? 'Resume gaze' : 'Pause gaze'}
+              <span>{gazePaused ? 'Resume gaze' : 'Pause gaze'}</span>
             </button>
           )}
           <button
-            disabled={started && !gaze.ready && !gaze.error}
+            disabled={micBusy || (started && !gaze.ready && !gaze.error)}
             onClick={() => {
               if (gaze.error) {
                 setStatus('Allow camera access, then reload the page.')
@@ -364,7 +399,7 @@ export default function App() {
               setCalibrationOpen(true)
             }}
           >
-            {gaze.error ? 'Camera off' : calibrated ? 'Recalibrate' : 'Calibrate gaze'}
+            <span>{gaze.error ? 'Camera off' : calibrated ? 'Recalibrate' : 'Calibrate gaze'}</span>
           </button>
           <button
             onClick={() => {
@@ -372,7 +407,7 @@ export default function App() {
               setView(view === 'settings' ? 'keys' : 'settings')
             }}
           >
-            {view === 'settings' ? 'Keyboard' : listening ? 'Listening…' : 'Settings'}
+            <span>{view === 'settings' ? 'Keyboard' : 'Settings'}</span>
           </button>
         </div>
       </header>
@@ -388,7 +423,9 @@ export default function App() {
         {spellMode && <small>Space ends word</small>}
       </div>
       <div className="status" role="status">
+        {partnerLanguage && <strong className="reply-language">Voice · {partnerLanguage.label}</strong>}
         {status ||
+          (partnerLanguage && partner) ||
           gaze.error ||
           (started && !gaze.ready
             ? 'Waiting for camera…'
@@ -416,16 +453,10 @@ export default function App() {
             />
           </label>
           <section className="context">
-            <button
-              type="button"
-              className={'mic' + (listening ? ' live' : '')}
-              onClick={() => void toggleListen()}
-            >
-              {listening ? 'Stop listening' : 'Push to listen'}
-            </button>
             <label className="partner-field">
               Partner · next reply only
               <input
+                disabled={micBusy}
                 value={partner}
                 onChange={(event) => setPartner(event.target.value)}
                 placeholder="What the other person said"
@@ -441,7 +472,7 @@ export default function App() {
               <span className="keys-label">Already said</span>
               <p>{alreadySaid.length ? alreadySaid.join(' · ') : 'Nothing spoken yet'}</p>
             </div>
-            <button type="button" onClick={() => setTurn(emptyConversation())}>
+            <button type="button" disabled={micBusy} onClick={() => setTurn(emptyConversation())}>
               Reset turn
             </button>
           </section>
@@ -498,6 +529,7 @@ export default function App() {
           onSpellHint={startSpellHint}
           onPhrases={() => setView('phrases')}
           onExpand={() => {
+            if (listenInProgress.current) return
             if (!keys.trim()) {
               setView('keys')
               setStatus('Enter letters before you expand.')

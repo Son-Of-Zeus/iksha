@@ -32,7 +32,7 @@ export async function expandKeys(input: {
   return (await response.json()) as ExpandResponse
 }
 
-export async function transcribePartner(blob: Blob): Promise<SttResponse> {
+export async function transcribePartner(blob: Blob, language: LanguageMode): Promise<SttResponse> {
   if (!blob.size) throw new Error('No audio was recorded. Try again.')
   const mimeType = blob.type.split(';')[0]
   const extensions: Record<string, string> = {
@@ -46,17 +46,18 @@ export async function transcribePartner(blob: Blob): Promise<SttResponse> {
   if (!extension) throw new Error('This browser recorded audio in an unsupported format.')
 
   const form = new FormData()
+  form.append('display_language', language)
   form.append('file', new Blob([blob], { type: 'audio/' + extension }), 'partner.' + extension)
   const response = await fetch('/api/stt', { method: 'POST', body: form })
   if (!response.ok) throw new Error(await readError(response))
   return (await response.json()) as SttResponse
 }
 
-export async function speakText(text: string, language: LanguageMode): Promise<void> {
+export async function speakText(text: string, language: LanguageMode, targetLanguage?: LanguageMode): Promise<void> {
   const response = await fetch('/api/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, language }),
+    body: JSON.stringify({ text, language, target_language: targetLanguage }),
   })
   if (!response.ok) throw new Error(await readError(response))
   const body = (await response.json()) as { audio_base64: string; mime_type: string }

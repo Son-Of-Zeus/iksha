@@ -1,4 +1,7 @@
+import type { LanguageMode } from './types'
+
 export interface Conversation {
+  partnerLanguage?: LanguageMode
   partner: string
   alreadySaid: string[]
 }
@@ -10,7 +13,7 @@ export function emptyConversation(): Conversation {
 export function afterSpeech(current: Conversation, requested: Conversation, text: string): Conversation {
   // A new transcript or a reset can arrive while audio is loading.
   if (current !== requested) return current
-  return { partner: '', alreadySaid: [...current.alreadySaid, text] }
+  return { ...current, partner: '', alreadySaid: [...current.alreadySaid, text] }
 }
 
 export function expansionInput(turn: Conversation, draft: string, spelledFirstWord: boolean) {

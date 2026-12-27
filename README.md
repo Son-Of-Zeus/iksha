@@ -55,10 +55,13 @@ Use **Pause gaze** to take a break. Select **Resume gaze** to continue. Gaze sel
 
 ### Reply to a partner
 
-1. Open **Settings**. Type the question in **Partner · next reply only**, or select **Push to listen** and allow microphone access.
-2. If you record the question, select **Stop listening** when the speaker finishes. Check the transcript and correct any errors.
-3. Select **Keyboard**. Enter your initials and select **More → Expand**.
-4. Select a reply. When speech starts, Iksha clears the partner message and adds your reply to **Already said**.
+1. Select your language. On the home screen, select **Push to talk** and allow microphone access.
+2. Select **Stop** when the other person finishes. Recording stops automatically after 29 seconds.
+3. Check the voice language and the question. To correct the text, open **Settings → Partner · next reply only**.
+4. Enter your initials and select **More → Expand**, or choose a quick phrase.
+5. Select a reply in your language. Iksha speaks it in the detected language and saves your original reply in **Already said**.
+
+Iksha keeps the voice language for follow-up replies. A new recording or **Settings → Reset turn** clears it. You can also type a question in Settings. Without a recorded language, Iksha speaks in your selected language.
 
 For example, enter “How are you?” as the partner message. With Hindi selected, try `mth` for “मैं ठीक हूँ” (“I am fine”). Then try `akh` for “आप कैसे हैं?” (“How are you?”).
 
@@ -86,19 +89,19 @@ Iksha is an augmentative and alternative communication (AAC) project for the Ope
 
 ### How it works
 
-1. The conversation partner's speech is captured with a push-to-listen button and transcribed by Saaras.
+1. Saaras transcribes the recording and detects the language. Mayura translates the question into your language if needed.
 2. The user enters initials, or a spelled hint word after a miss, with webcam gaze dwell (WebGazer.js) or the physical keyboard.
 3. `sarvam-105b-conversations` proposes 8-10 candidate sentences from the keys plus partner context, earlier replies, and personal vocabulary.
 4. An Indic phonetic filter keeps candidates whose romanization matches the keys, allowing fuzzy spellings such as t/th/d.
 5. Sarvam Prism ranks the survivors in one choice call. Only the top 3 candidates are shown.
-6. Selecting a candidate speaks it with Sarvam's TTS model and adds it to Already said.
+6. Mayura translates the selected reply if needed. Sarvam TTS speaks it in the partner’s language.
 
 Mayura / Translate is not part of v1. There is no mouse-dwell cursor mode. Gaze dwell works on the on-screen keyboard, and the physical keyboard can type the same keys.
 
 ### Architecture
 
 ```
-Push-to-listen mic -> POST /api/stt -> Saaras -> Partner context
+Push to talk -> POST /api/stt -> Saaras -> Mayura if needed -> Partner context
 WebGazer grouped dwell grid + physical keyboard -> Keys
 Personal vocabulary + Already said -------------+
                                                 v
@@ -108,7 +111,7 @@ Personal vocabulary + Already said -------------+
                          sarvam-prism choice reranker
                          top 3 candidates
                                                 v
-                         3 dwell cards -> POST /api/tts -> Sarvam TTS -> speaker
+                         3 dwell cards -> POST /api/tts -> Mayura if needed -> Sarvam TTS -> speaker
 ```
 
 The expansion step sits behind an `ExpansionProvider` interface so a later `sarvam-30b` LoRA provider can be added without changing the routes.
@@ -197,6 +200,7 @@ npm run build
 - `GET /api/health`
 - `POST /api/stt` accepts a multipart `file` and an optional `language_code`. It calls Saaras v4 in transcribe mode and returns the transcript, request ID, and detected language details. The REST limit is 30 seconds. [Sarvam STT API reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe)
 - `POST /api/expand` -> `POST https://api.sarvam.ai/v2/chat/completions` then `POST https://api.sarvam.ai/v2/systemone`
+- `POST /api/stt` with `display_language` and `POST /api/tts` with `target_language` use [Sarvam Translate](https://docs.sarvam.ai/api-reference/text/translate-text) when language codes differ. Both fields accept Iksha language modes. The STT response keeps the detected language code. Mayura v1 accepts up to 1,000 characters per translation.
 - `POST /api/tts` -> `POST https://api.sarvam.ai/text-to-speech`
 
 Sarvam requests authenticate with the `api-subscription-key` header. The key stays on the server.

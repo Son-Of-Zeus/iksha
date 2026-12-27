@@ -22,3 +22,12 @@ test('spelled hints remain intact', () => {
   assert.equal(expansionInput(turn, 'paani ', true).keys, 'paani')
   assert.equal(expansionInput(turn, 'm paani c', false).keys, 'm paani c')
 })
+
+test('follow-ups keep the voice language and the original reply until reset', () => {
+  const turn = { ...emptyConversation(), partner: 'पानी चाहिए?', partnerLanguage: 'tamil' }
+  const next = afterSpeech(turn, turn, 'हाँ')
+  assert.equal(next.partnerLanguage, 'tamil')
+  assert.deepEqual(next.alreadySaid, ['हाँ'])
+  assert.equal(next.partner, '')
+  assert.equal(emptyConversation().partnerLanguage, undefined)
+})

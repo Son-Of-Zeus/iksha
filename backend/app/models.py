@@ -50,6 +50,7 @@ class ExpandResponse(BaseModel):
 
 
 class TtsRequest(BaseModel):
+    target_language: LanguageMode | None = None
     text: str = Field(..., min_length=1, max_length=2500)
     language: LanguageMode = "hindi"
     pace: float = Field(default=1.0, ge=0.5, le=2.0)
