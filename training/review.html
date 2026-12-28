@@ -1,0 +1,64 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iksha · English pilot review</title>
+<style>
+body{max-width:1040px;margin:4vh auto;padding:0 16px;font:16px/1.5 system-ui;background:#f6f7f4;color:#182d35}
+h1{letter-spacing:-1px;margin:0}header{position:sticky;top:0;background:#f6f7f4;padding:12px 0}
+input,select,button{padding:9px;border:1px solid #acb9bb;background:white;color:inherit;font:inherit;border-radius:6px;margin:3px}
+article{background:white;border:1px solid #dbe1e3;border-radius:10px;margin:10px 0;padding:18px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+small,summary{color:#49616a}p{white-space:pre-wrap;margin:6px 0}code{background:#eaf1f7;padding:4px;font-size:16px}
+b{color:#923509}.valid{color:#006f61}button{cursor:pointer}button:disabled{opacity:.4}
+#summary{overflow:auto}table{width:100%;text-align:left;border-collapse:collapse;margin:14px 0;background:white}
+td,th{padding:8px 12px;border-bottom:1px solid #dbe1e3;white-space:nowrap}th{background:#173d48;color:white}
+</style>
+<h1>Iksha · English pilot review</h1>
+<p>500 held-out prompts · One greedy reply per checkpoint · 10,000 training examples</p>
+<div id="summary"></div>
+<details><summary>How to read the results</summary>
+Exact matches ignore case, spaces and punctuation. A key match requires one word per group, matching initials and all spelled hints in position. Other key matches may change the intended meaning. Positions start at 1. The V1 full baseline uses the saved replay. The original V1 run reported 35 matches and did not store replies. Source data adapted from <a href="https://huggingface.co/datasets/naazimsnh02/aac-abbrev-typing">naazimsnh02 under CC BY 4.0</a>. Line numbers refer to train_v5.jsonl.</details>
+<header>
+<input id="q" placeholder="Search replies or keys" aria-label="Search">
+<select id="method" aria-label="Model"></select>
+<select id="filter" aria-label="Result"><option>All results</option><option>Exact</option><option>Other key match</option><option>Too short</option><option>Too long</option><option>Wrong initial</option><option>Wrong hint</option><option>Any missed hint</option><option>Only this model matched keys</option><option>Only this model matched reference</option></select>
+<button id="prev">Back</button><button id="next">Next</button> <span id="count"></span>
+</header><main></main>
+<script>
+const labels=LABELS_HERE, methods=Object.keys(labels);
+const rows=DATA_HERE;
+const $=s=>document.querySelector(s);
+let start=0;
+function node(parent,tag,text,style=''){let el=document.createElement(tag);el.textContent=text;el.className=style;parent.append(el);return el}
+const table=node($('#summary'),'table','');
+const head=node(table,'tr','');
+for (const name of ['Model','Exact sentence','All keys','Word count','All hints'])node(head,'th',name);
+for(const key of methods){
+ node($('#method'),'option',labels[key]).value=key;
+ const tr=node(table,'tr','');node(tr,'td',labels[key]);
+ for(const check of ['exact','valid','count','hints']){
+  const group=check==='hints'?rows.filter(r=>r.hints):rows;
+  const count=group.filter(r=>check==='count'?r[key].delta===0:check==='hints'?!r[key].missed_hints.length:r[key][check]).length;
+  node(tr,'td',count+' / '+group.length+' ('+(100*count/group.length).toFixed(1)+'%)');
+ }
+}
+$('#method').value=methods[1];
+function show(){
+ const list=rows.filter(r=>{
+ const p=r[$('#method').value], f=$('#filter').value;
+ const other=r[methods.find(k=>k!==$('#method').value)];
+ return (f==='All results'||(f==='Only this model matched keys'&&p.valid&&!other.valid)||(f==='Only this model matched reference'&&p.exact&&!other.exact)||f===p.category||(f==='Any missed hint'&&p.missed_hints.length))&&
+ [r.line,r.context,r.keys,r.reference,...methods.map(k=>r[k].text)].join(' ').toLowerCase().includes($('#q').value.toLowerCase())});
+ $('#prev').disabled=!start;$('#next').disabled=start+20>=list.length;
+ $('#count').textContent=list.length?(start+1)+'–'+Math.min(start+20,list.length)+' of '+list.length:'0 results';
+ const root=$('main');root.replaceChildren();
+ for(const r of list.slice(start,start+20)){
+ const a=node(root,'article','');node(a,'small','Source line '+r.line+' · '+r.length+' keys');node(a,'p',r.context);node(a,'code',r.keys);
+ node(a,'p','Reference · '+r.reference);
+ const s=node(a,'section','');
+ for(const k of methods){
+ const p=r[k],d=node(s,'div','');node(d,'b',labels[k]+' · '+p.category,p.valid?'valid':'');node(d,'p',p.text);
+ node(d,'small',[p.delta?'Word count difference '+(p.delta>0?'+':'')+p.delta:'',p.wrong_initial_positions.length?'Wrong initials at '+p.wrong_initial_positions.join(', '):'',p.missed_hints.length?'Missed hints in position: '+p.missed_hints.join(', '):''].filter(Boolean).join(' · '))}}
+}
+for(const el of document.querySelectorAll('input,select'))el.oninput=()=>{start=0;show()};
+for(const [id,n] of [['#prev',-20],['#next',20]])$(id).onclick=()=>{start+=n;show();scrollTo(0,0)};
+show();
+</script></html>

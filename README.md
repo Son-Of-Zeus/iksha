@@ -2,7 +2,9 @@
 
 [Open Iksha](https://iksha-psi.vercel.app) · [Calibrate gaze](#calibrate-gaze) · [Developer guide](#developer-guide)
 
-Iksha helps you speak in 10 Indian languages and English. Enter the first letter of each word. Iksha suggests up to three sentences. Select one to speak it aloud.
+Iksha is an augmentative and alternative communication (AAC) app for people who use eye gaze or a keyboard to communicate. Enter the first letter of each word. Iksha suggests up to three sentences in 10 Indian languages and English. Select one to speak it aloud.
+
+The live app uses Sarvam’s hosted models. We’re also fine-tuning [Sarvam-1 for offline use in the browser](training/README.md), starting with English sentence suggestions.
 
 ## How to use Iksha
 
