@@ -35,7 +35,7 @@ python compare.py
 python compare.py --v2
 ```
 
-Open `artifacts/review.html` or `artifacts/review_v2.html`. The reports compare one greedy reply per prompt. The [experiment notes](README.md) explain the scoring rules.
+The [experiment notes](README.md) explain the scoring rules.
 
 ## Submit the full dataset as a background job
 
