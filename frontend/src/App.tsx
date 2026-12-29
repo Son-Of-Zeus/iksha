@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { CalibrationModal } from './components/CalibrationModal'
 import { CandidateBar } from './components/CandidateBar'
 import { DwellKeyboard } from './components/DwellKeyboard'
+import { ModelPicker } from './components/ModelPicker'
 import { LanguagePicker } from './components/LanguagePicker'
 import { VocabularyDrawer } from './components/VocabularyDrawer'
 import { useWebGazer } from './hooks/useWebGazer'
@@ -66,7 +67,9 @@ export default function App() {
   const [languageOpen, setLanguageOpen] = useState(false)
   const selectedLanguage = languageOption(language)
   const [expandMode, setExpandMode] = useState<ExpandMode>(loadExpandMode)
-  const [localStatus, setLocalStatus] = useState('')
+  const [modelStep, setModelStep] = useState<'choose' | 'loading' | 'failed' | 'ready'>('choose')
+  const [progress, setProgress] = useState({ text: '', percent: 0 })
+  const modelOpen = modelStep !== 'ready'
 
   const recorderRef = useRef<MediaRecorder | null>(null)
   const listenInProgress = useRef(false)
@@ -76,26 +79,39 @@ export default function App() {
     localStorage.setItem(VOCAB_KEY, JSON.stringify(vocabulary))
   }, [vocabulary])
 
+  const chooseHosted = () => {
+    void unloadLocalModel()
+    setExpandMode('hosted')
+    localStorage.setItem(MODE_KEY, 'hosted')
+    setModelStep('ready')
+  }
+
+  const chooseLocal = () => {
+    setProgress({ text: 'Checking device…', percent: 0 })
+    setModelStep('loading')
+  }
+
   useEffect(() => {
-    localStorage.setItem(MODE_KEY, expandMode)
-    if (expandMode !== 'local') {
-      void unloadLocalModel()
-      return
-    }
+    if (modelStep !== 'loading') return
     let cancelled = false
-    void ensureLocalModel((text) => {
-      if (!cancelled) setLocalStatus(text)
+    void ensureLocalModel((text, percent) => {
+      if (!cancelled) setProgress({ text, percent })
     })
       .then(() => {
-        if (!cancelled) setLocalStatus('Local model ready. English only.')
+        if (cancelled) return
+        setLanguage('english')
+        setExpandMode('local')
+        localStorage.setItem(MODE_KEY, 'local')
+        setModelStep('ready')
       })
       .catch((error: unknown) => {
-        if (!cancelled) setLocalStatus(error instanceof Error ? error.message : 'Could not load the local model.')
+        if (cancelled) return
+        const text = error instanceof Error ? error.message : 'Could not load the local model.'
+        setProgress((current) => ({ ...current, text }))
+        setModelStep('failed')
       })
-    return () => {
-      cancelled = true
-    }
-  }, [expandMode])
+    return () => { cancelled = true }
+  }, [modelStep])
 
   const runExpand = useCallback(
     async (sequence: string) => {
@@ -120,7 +136,6 @@ export default function App() {
                 status: (text) => {
                   if (seq === expandSeq.current) {
                     setStatus(text)
-                    setLocalStatus(text)
                   }
                 },
               })
@@ -230,6 +245,10 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (modelOpen) {
+        if (event.key === 'Escape') event.preventDefault()
+        return
+      }
       if (languageOpen) {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -293,6 +312,7 @@ export default function App() {
   }, [
     calibrationOpen,
     gaze.ready,
+    modelOpen,
     languageOpen,
     vocabOpen,
     view,
@@ -406,6 +426,15 @@ export default function App() {
   return (
     <div className="app">
       <div className="gaze-dot" ref={gaze.dot} hidden aria-hidden="true" />
+      {modelOpen && (
+        <ModelPicker
+          mode={expandMode}
+          step={modelStep}
+          progress={progress}
+          onHosted={chooseHosted}
+          onLocal={chooseLocal}
+        />
+      )}
       <header className="topbar">
         <h1>Iksha</h1>
         <div className="header-actions">
@@ -525,27 +554,20 @@ export default function App() {
               <button
                 type="button"
                 aria-pressed={expandMode === 'hosted'}
-                onClick={() => {
-                  setExpandMode('hosted')
-                  setLocalStatus('')
-                }}
+                onClick={chooseHosted}
               >
                 Hosted API
               </button>
               <button
                 type="button"
                 aria-pressed={expandMode === 'local'}
-                onClick={() => {
-                  if (expandMode === 'local') return
-                  setExpandMode('local')
-                  setLocalStatus('Preparing local model…')
-                }}
+                onClick={() => { if (expandMode !== 'local') chooseLocal() }}
               >
                 Local model
               </button>
             </div>
             <p>Local mode downloads a 1.55 GB English model once and stores it in this browser.</p>
-            {expandMode === 'local' && <p role="status">{localStatus || 'Preparing local model…'}</p>}
+            {expandMode === 'local' && <p role="status">Local model ready. English only.</p>}
           </section>
           <section>
             <label htmlFor="partner">Partner · next reply only</label>

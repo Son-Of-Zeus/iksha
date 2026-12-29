@@ -4,7 +4,7 @@
 
 Iksha is an augmentative and alternative communication (AAC) app for people who use eye gaze or a keyboard to communicate. Enter the first letter of each word. Iksha suggests up to three sentences in 10 Indian languages and English. Select one to speak it aloud.
 
-The live app uses Sarvam’s hosted models by default. Settings can switch suggestions to a local model that downloads once from [Hugging Face](https://huggingface.co/Son-Of-Zeus/iksha-local) and then runs in the browser. The current local file is an English proof of concept. The same local path can be extended to the other Iksha languages. See [the training notes](training/README.md).
+Each time you open Iksha, choose a suggestion model. Hosted API is the default on your first visit. You can also select a local model that downloads once from [Hugging Face](https://huggingface.co/Son-Of-Zeus/iksha-local) and then runs in the browser. The current local file is an English proof of concept. The same local path can be extended to the other Iksha languages. See [the training notes](training/README.md).
 
 ## Fine-tuning
 
@@ -18,7 +18,7 @@ The full English run was quantized to Q4_K_M and published at [https://huggingfa
 
 You can start with a mouse or physical keyboard. You only need the camera for gaze typing.
 
-1. Open Iksha and turn on your speakers. Use the language button at the top to select **Hindi**.
+1. Open Iksha, select **Hosted API**, and turn on your speakers. Use the language button at the top to select **Hindi**.
 2. Enter `m p c` for *mujhe paani chahiye* (“I want water”). You can also type `mpc`.
 3. Select **More → Expand**. Read the suggestions before you select one.
 4. Select **मुझे पानी चाहिए** if it appears. Iksha speaks the sentence and clears the letters.
@@ -27,9 +27,9 @@ If no suggestion fits, select **Back to keyboard** to edit your letters. To spea
 
 ### Use the local model
 
-1. Open **Settings**.
+1. Open Iksha or go to **Settings**.
 2. Select **Local model**. The first time, Chrome downloads `iksha-en-Q4_K_M.gguf` (1.55 GB) once from Hugging Face and stores it in this site’s browser cache. Later visits reuse that same file.
-3. Select **English** as the language. This local file is an English proof of concept. It does not expand Hindi, Tamil, or the other app languages yet. Local models can be extended to those languages later.
+3. Wait for the download to reach 100% and the model to load. Iksha selects English automatically. You can switch to **Hosted API** while you wait or if the download fails.
 4. Enter initials and select **More → Expand**. Suggestions stay on this device.
 5. Select **Hosted API** to return to the default Sarvam suggestions.
 
