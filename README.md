@@ -6,6 +6,12 @@ Iksha is an augmentative and alternative communication (AAC) app for people who 
 
 The live app uses Sarvam’s hosted models by default. Settings can switch suggestions to a local model that downloads once from [Hugging Face](https://huggingface.co/Son-Of-Zeus/iksha-local) and then runs in the browser. The current local file is an English proof of concept. The same local path can be extended to the other Iksha languages. See [the training notes](training/README.md).
 
+## Fine-tuning
+
+English was the proof of concept for on-device suggestions. We started from [Sarvam-1](https://huggingface.co/sarvamai/sarvam-1) and compared LoRA with full fine-tuning on the same 500 validation examples. Full fine-tuning beat LoRA: V1 LoRA matched 2.4% of sentences exactly and followed every key on 8.4% of prompts, while V1 full fine-tuning reached 6.4% and 19.4%. The later V2 full fine-tune reached 7.2% and 23.4%.
+
+The full English run was quantized to Q4_K_M and published at [https://huggingface.co/Son-Of-Zeus/iksha-local](https://huggingface.co/Son-Of-Zeus/iksha-local). Other app languages can be added later with the same local-model path. The [training notes](training/README.md) have the full comparison.
+
 ## How to use Iksha
 
 ### Try your first reply
