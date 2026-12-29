@@ -46,7 +46,7 @@ The full training set includes the pilot validation rows. To compare training si
 | Taskmaster-2 · human-written conversations | 500 | 3.8% | 28.0% |
 | **Combined** | **1,000** | **11.0%** | **33.5%** |
 
-The pilot recovered 19 of 500 human-written replies. We will report this score separately when we evaluate the larger run. The combined score alone hides how much harder these conversations were.
+The pilot recovered 19 of 500 human-written replies. The full English run already happened. The combined score alone hides how much harder these conversations were.
 
 ## Full training run
 
@@ -60,7 +60,7 @@ We kept the V2 prompt and started again from the original Sarvam-1 weights. We u
 | Schedule | 134 warmup steps, then cosine decay |
 | Checkpoints | Every 1,000 steps, retaining the latest two |
 
-The full run is compared with the 10,000-example V2 pilot on the same 1,000 prompts in the saved benchmark files. The browser app can load the published Q4_K_M file from Hugging Face. That local path is English-only.
+The full English run already happened. The browser app can load the published Q4_K_M file from Hugging Face. That local path is English-only.
 
 ## Training pipeline
 

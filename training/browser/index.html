@@ -28,7 +28,7 @@
 </section></div>
 <section class="stats"><div><small>Model load</small><strong id="load">—</strong></div><div><small>First valid reply</small><strong id="first">—</strong></div><div><small>All attempts</small><strong id="all">—</strong></div><div><small>GPU layers</small><strong id="layers">—</strong></div></section>
 <details class="guide"><summary>How does this work?</summary>
-<p>Chrome reads the 1.55 GB Q4_K_M model from this Mac, then keeps it in browser storage so a reload can reuse it. WebAssembly runs llama.cpp and WebGPU accelerates the model. No prompt goes to a server.</p>
+<p>Chrome downloads the 1.55 GB Q4_K_M model from <a href="https://huggingface.co/Son-Of-Zeus/iksha-local">https://huggingface.co/Son-Of-Zeus/iksha-local</a>, then keeps it in browser storage so a reload can reuse it. WebAssembly runs llama.cpp and WebGPU accelerates the model. No prompt goes to a server.</p>
 <p>The first attempt picks the highest-scoring allowed token. Two more draw from likely tokens with different random seeds. A grammar limits the initial of each word. It cannot guarantee the intended meaning.</p>
 <p>The clock starts at Generate. First valid reply measures the first complete matching sentence. All attempts includes the slowest of the three. The first run may take longer while Chrome prepares GPU code.</p>
 <h3>Current grammar</h3><pre id="grammar"></pre><h3>Raw model prompt</h3><pre id="raw"></pre>
