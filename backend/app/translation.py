@@ -1,4 +1,4 @@
-"""Translate short conversation messages with Sarvam Mayura."""
+"""Translate short conversation messages with Sarvam Translate."""
 
 import httpx
 
@@ -10,7 +10,7 @@ async def translate(text: str, source: str, target: str) -> str:
     if source == target:
         return text
     if len(text) > 1000:
-        raise UpstreamError("Mayura can translate up to 1,000 characters. Use a shorter message.", 422)
+        raise UpstreamError("Iksha can translate up to 1,000 characters. Use a shorter message.", 422)
 
     settings = get_settings()
     if not settings.api_key_configured:
@@ -25,7 +25,7 @@ async def translate(text: str, source: str, target: str) -> str:
                     "input": text,
                     "source_language_code": source,
                     "target_language_code": target,
-                    "model": "mayura:v1",
+                    "model": "sarvam-translate:v1",
                 },
             )
             response.raise_for_status()

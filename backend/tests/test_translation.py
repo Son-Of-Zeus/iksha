@@ -40,7 +40,7 @@ def test_tamil_partner_hindi_user(monkeypatch, speech):
         assert request.url == "https://sarvam.example/translate"
         assert request.headers["api-subscription-key"] == "test-key"
         assert json.loads(request.content) == {
-            "input": original, "model": "mayura:v1",
+            "input": original, "model": "sarvam-translate:v1",
             "source_language_code": source, "target_language_code": target,
         }
         return httpx.Response(200, json={"translated_text": translation})
