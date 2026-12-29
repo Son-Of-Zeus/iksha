@@ -1,6 +1,6 @@
 # Iksha
 
-[Open Iksha](https://iksha-psi.vercel.app) · [Calibrate gaze](#calibrate-gaze) · [Developer guide](#developer-guide)
+[Live Iksha](https://iksha-psi.vercel.app/) · [Watch the demo](https://youtu.be/nE3fqwSyO-U) · [Calibrate gaze](#calibrate-gaze) · [Developer guide](#developer-guide)
 
 Iksha is an augmentative and alternative communication (AAC) app for people who use eye gaze or a keyboard to communicate. Enter the first letter of each word. Iksha suggests up to three sentences in 10 Indian languages and English. Select one to speak it aloud.
 
