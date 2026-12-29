@@ -3,6 +3,12 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+const isolationHeaders = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  // credentialless lets the browser fetch the Hugging Face GGUF, which does not send CORP.
+  'Cross-Origin-Embedder-Policy': 'credentialless',
+}
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -14,11 +20,15 @@ export default defineConfig({
     ],
   },
   server: {
+    headers: isolationHeaders,
     proxy: {
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
       },
     },
+  },
+  preview: {
+    headers: isolationHeaders,
   },
 })

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Iksha · English typing lab</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script>
+</head>
+<body>
+<header><div class="brand"><svg viewBox="0 0 48 32" width="39" fill="none" aria-hidden="true"><path d="M2 16Q24 -10 46 16Q24 42 2 16Z" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="16" r="9" fill="currentColor"/><circle cx="27" cy="13" r="3" fill="#d1fa78"/></svg> Iksha</div><span class="tag">English typing lab</span><span class="status" id="status" role="status">Starting…</span></header>
+<main>
+<h1>From initials to a reply.</h1>
+<p>Enter one initial per word. The model makes three attempts on this device.</p>
+<div class="grid">
+<form id="form">
+<div class="row"><label for="context">Partner’s message</label><button type="button" class="link" id="example">Next example ↗</button></div>
+<textarea id="context" rows="3" maxlength="400">What kind of food are you interested in?</textarea>
+<details id="extra"><summary>Previous reply (optional)</summary>
+<textarea id="said" rows="2" placeholder="What you already said" maxlength="200"></textarea></details>
+<div class="row"><label for="keys">Your initials</label><small id="count"></small></div>
+<input id="keys" value="h a i f" autocomplete="off" spellcheck="false" maxlength="40" required aria-describedby="tip">
+<small id="tip">Type letters together or with spaces. Try 4–10 letters.</small>
+<button id="go" disabled>Loading model…</button>
+</form>
+<section class="results">
+<div class="row"><h2>Suggestions</h2><small id="amount"></small></div>
+<div id="answers" aria-live="polite"><p id="empty">Your replies will appear here. Repeated replies appear only once.</p></div>
+<p id="message" role="status"></p>
+<details id="trace"><summary>Inspect the three attempts</summary><ol id="attempts"></ol></details>
+</section></div>
+<section class="stats"><div><small>Model load</small><strong id="load">—</strong></div><div><small>First valid reply</small><strong id="first">—</strong></div><div><small>All attempts</small><strong id="all">—</strong></div><div><small>GPU layers</small><strong id="layers">—</strong></div></section>
+<details class="guide"><summary>How does this work?</summary>
+<p>Chrome reads the 1.55 GB Q4_K_M model from this Mac, then keeps it in browser storage so a reload can reuse it. WebAssembly runs llama.cpp and WebGPU accelerates the model. No prompt goes to a server.</p>
+<p>The first attempt picks the highest-scoring allowed token. Two more draw from likely tokens with different random seeds. A grammar limits the initial of each word. It cannot guarantee the intended meaning.</p>
+<p>The clock starts at Generate. First valid reply measures the first complete matching sentence. All attempts includes the slowest of the three. The first run may take longer while Chrome prepares GPU code.</p>
+<h3>Current grammar</h3><pre id="grammar"></pre><h3>Raw model prompt</h3><pre id="raw"></pre>
+</details>
+<footer>Iksha Q4_K_M · Sarvam-1 · <span id="gpu">Checking WebGPU</span></footer>
+</main></body></html>
