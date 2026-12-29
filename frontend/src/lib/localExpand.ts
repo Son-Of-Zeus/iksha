@@ -20,9 +20,10 @@ type GpuAdapter = {
 
 let model: Wllama | undefined
 let loading: Promise<void> | undefined
-let loadEpoch = 0
+let download: AbortController | undefined
+type LoadStatus = (text: string, percent: number) => void
 
-async function loadModel(status: (text: string) => void, epoch: number): Promise<void> {
+async function loadModel(status: LoadStatus, signal: AbortSignal): Promise<void> {
   const gpuApi = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<GpuAdapter | null> } }).gpu
   const gpu = await gpuApi?.requestAdapter()
   if (!gpu || gpu.info?.isFallbackAdapter || /swiftshader/i.test(gpu.info?.description || '')) {
@@ -50,13 +51,16 @@ async function loadModel(status: (text: string) => void, epoch: number): Promise
   }
   const cached = (await next.modelManager.getModels()).find((item) => item.url === LOCAL_MODEL_URL)
   const readyCache = Boolean(cached && cached.size === MODEL_BYTES)
-  status(readyCache ? 'Loading cached model…' : 'Downloading local model…')
+  signal.throwIfAborted()
+  status(readyCache ? 'Loading cached model…' : 'Downloading local model…', readyCache ? 100 : 0)
   await next.loadModelFromUrl(LOCAL_MODEL_URL, {
     useCache: true,
+    signal,
     connections: 1,
-    progressCallback: ({ loaded, total }) => {
-      if (total && loaded < total) status('Downloading local model… ' + Math.round((100 * loaded) / total) + '%')
-      else status(readyCache ? 'Loading cached model…' : 'Loading WebGPU layers…')
+    progressCallback: ({ loaded }) => {
+      const percent = Math.min(100, Math.floor(loaded * 100 / MODEL_BYTES))
+      if (percent < 100) status('Downloading local model…', percent)
+      else status(readyCache ? 'Loading cached model…' : 'Loading GPU layers…', 100)
     },
     n_ctx: 1536,
     n_batch: 512,
@@ -75,19 +79,20 @@ async function loadModel(status: (text: string) => void, epoch: number): Promise
     await next.exit()
     throw Error('GPU offload could not be verified.')
   }
-  if (epoch !== loadEpoch) {
+  if (signal.aborted) {
     await next.exit()
     return
   }
   model = next
 }
 
-export async function ensureLocalModel(status: (text: string) => void = () => {}): Promise<void> {
+export async function ensureLocalModel(status: LoadStatus = () => {}): Promise<void> {
   if (model) return
   if (!loading) {
-    const epoch = loadEpoch
-    loading = loadModel(status, epoch).catch((error: unknown) => {
-      if (epoch === loadEpoch) {
+    download = new AbortController()
+    const { signal } = download
+    loading = loadModel(status, signal).catch((error: unknown) => {
+      if (!signal.aborted) {
         loading = undefined
         model = undefined
       }
@@ -98,7 +103,8 @@ export async function ensureLocalModel(status: (text: string) => void = () => {}
 }
 
 export async function unloadLocalModel(): Promise<void> {
-  loadEpoch += 1
+  download?.abort()
+  download = undefined
   const current = model
   model = undefined
   loading = undefined

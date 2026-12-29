@@ -22,6 +22,7 @@ from .phonetic import filter_candidates
 from .prism_reranker import rerank_candidates
 from .providers.base import ExpansionContext, ExpansionProvider
 from .providers.sarvam_105b import HostedSarvam105BProvider
+from .realtime import stream_stt
 from .stt import transcribe_audio
 from .tts import synthesize_speech
 
@@ -66,6 +67,9 @@ async def health() -> HealthResponse:
         tts_configured=bool(current.sarvam_tts_model),
         message=message,
     )
+
+
+app.add_api_websocket_route("/api/stt/live", stream_stt)
 
 
 @app.post("/api/stt", response_model=SttResponse)

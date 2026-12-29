@@ -4,7 +4,7 @@
 
 Iksha is an augmentative and alternative communication (AAC) app for people who use eye gaze or a keyboard to communicate. Enter the first letter of each word. Iksha suggests up to three sentences in 10 Indian languages and English. Select one to speak it aloud.
 
-The live app uses Sarvam’s hosted models by default. Settings can switch suggestions to a local model that downloads once from [Hugging Face](https://huggingface.co/Son-Of-Zeus/iksha-local) and then runs in the browser. The current local file is an English proof of concept. The same local path can be extended to the other Iksha languages. See [the training notes](training/README.md).
+Each time you open Iksha, choose a suggestion model. Hosted API is the default on your first visit. You can also select a local model that downloads once from [Hugging Face](https://huggingface.co/Son-Of-Zeus/iksha-local) and then runs in the browser. The current local file is an English proof of concept. The same local path can be extended to the other Iksha languages. See [the training notes](training/README.md).
 
 ## Fine-tuning
 
@@ -18,7 +18,7 @@ The full English run was quantized to Q4_K_M and published at [https://huggingfa
 
 You can start with a mouse or physical keyboard. You only need the camera for gaze typing.
 
-1. Open Iksha and turn on your speakers. Use the language button at the top to select **Hindi**.
+1. Open Iksha, select **Hosted API**, and turn on your speakers. Use the language button at the top to select **Hindi**.
 2. Enter `m p c` for *mujhe paani chahiye* (“I want water”). You can also type `mpc`.
 3. Select **More → Expand**. Read the suggestions before you select one.
 4. Select **मुझे पानी चाहिए** if it appears. Iksha speaks the sentence and clears the letters.
@@ -27,9 +27,9 @@ If no suggestion fits, select **Back to keyboard** to edit your letters. To spea
 
 ### Use the local model
 
-1. Open **Settings**.
+1. Open Iksha or go to **Settings**.
 2. Select **Local model**. The first time, Chrome downloads `iksha-en-Q4_K_M.gguf` (1.55 GB) once from Hugging Face and stores it in this site’s browser cache. Later visits reuse that same file.
-3. Select **English** as the language. This local file is an English proof of concept. It does not expand Hindi, Tamil, or the other app languages yet. Local models can be extended to those languages later.
+3. Wait for the download to reach 100% and the model to load. Iksha selects English automatically. You can switch to **Hosted API** while you wait or if the download fails.
 4. Enter initials and select **More → Expand**. Suggestions stay on this device.
 5. Select **Hosted API** to return to the default Sarvam suggestions.
 
@@ -74,7 +74,7 @@ Use **Pause gaze** to take a break. Select **Resume gaze** to continue. Gaze sel
 ### Reply to a partner
 
 1. Select your language. On the home screen, select **Push to talk** and allow microphone access.
-2. Select **Stop** when the other person finishes. Recording stops automatically after 29 seconds.
+2. The header shows words in the spoken language as Sarvam detects them. Select **Stop** to finish. Recording stops automatically after 29 seconds. If the languages differ, Iksha translates the final text after recording stops.
 3. Check the voice language and the question. To correct the text, open **Settings → Partner · next reply only**.
 4. Enter your initials and select **More → Expand**, or choose a quick phrase.
 5. Select a reply in your language. Iksha speaks it in the detected language and saves your original reply in **Already said**.
@@ -119,7 +119,7 @@ Mayura / Translate is not part of v1. There is no mouse-dwell cursor mode. Gaze 
 ### Architecture
 
 ```
-Push to talk -> POST /api/stt -> Saaras -> Mayura if needed -> Partner context
+Push to talk -> WebSocket /api/stt/live -> Saaras -> Mayura if needed -> Partner context
 WebGazer grouped dwell grid + physical keyboard -> Keys
 Personal vocabulary + Already said -------------+
                                                 v
@@ -220,6 +220,7 @@ npm run build
 ### API
 
 - `GET /api/health`
+- `WebSocket /api/stt/live?display_language=hindi` sends 16 kHz mono PCM (linear16) through FastAPI to [Saaras v4 realtime](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/realtime-streaming). Each preview replaces the previous text. The client sends `stop` to request the final transcript and translation. The server holds the API key. Enable WebSocket upgrades on the proxy. If streaming fails, the browser sends the recorded clip to `POST /api/stt` after Stop. Only Sarvam transcribes and synthesizes speech. The browser records and plays audio.
 - `POST /api/stt` accepts a multipart `file` and an optional `language_code`. It calls Saaras v4 in transcribe mode and returns the transcript, request ID, and detected language details. The REST limit is 30 seconds. [Sarvam STT API reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe)
 - `POST /api/expand` -> `POST https://api.sarvam.ai/v2/chat/completions` then `POST https://api.sarvam.ai/v2/systemone`
 - `POST /api/stt` with `display_language` and `POST /api/tts` with `target_language` use [Sarvam Translate](https://docs.sarvam.ai/api-reference/text/translate-text) when language codes differ. Both fields accept Iksha language modes. The STT response keeps the detected language code. Mayura v1 accepts up to 1,000 characters per translation.

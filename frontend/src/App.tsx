@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { CalibrationModal } from './components/CalibrationModal'
 import { CandidateBar } from './components/CandidateBar'
 import { DwellKeyboard } from './components/DwellKeyboard'
+import { ModelPicker } from './components/ModelPicker'
 import { LanguagePicker } from './components/LanguagePicker'
 import { VocabularyDrawer } from './components/VocabularyDrawer'
 import { useWebGazer } from './hooks/useWebGazer'
 import { expandKeys, speakText, transcribePartner } from './lib/api'
+import { startLiveSpeech } from './lib/liveSpeech'
 import { ensureLocalModel, expandLocal, unloadLocalModel, type ExpandMode } from './lib/localExpand'
 import { LANGUAGES, QUICK_PHRASES, languageOption } from './lib/phrases'
 import type { Candidate, LanguageMode } from './lib/types'
@@ -59,10 +61,15 @@ export default function App() {
   const listening = micState === 'recording'
   const micBusy = micState !== 'idle'
   const partnerLanguage = turn.partnerLanguage && languageOption(turn.partnerLanguage)
+  const [preview, setPreview] = useState<{ words: string; code: string } | null>(null)
+  const transcript = preview?.words || (view === 'keys' ? partner.trim() : '')
+  const transcriptRef = useRef<HTMLDivElement>(null)
   const [languageOpen, setLanguageOpen] = useState(false)
   const selectedLanguage = languageOption(language)
   const [expandMode, setExpandMode] = useState<ExpandMode>(loadExpandMode)
-  const [localStatus, setLocalStatus] = useState('')
+  const [modelStep, setModelStep] = useState<'choose' | 'loading' | 'failed' | 'ready'>('choose')
+  const [progress, setProgress] = useState({ text: '', percent: 0 })
+  const modelOpen = modelStep !== 'ready'
 
   const recorderRef = useRef<MediaRecorder | null>(null)
   const listenInProgress = useRef(false)
@@ -72,26 +79,39 @@ export default function App() {
     localStorage.setItem(VOCAB_KEY, JSON.stringify(vocabulary))
   }, [vocabulary])
 
+  const chooseHosted = () => {
+    void unloadLocalModel()
+    setExpandMode('hosted')
+    localStorage.setItem(MODE_KEY, 'hosted')
+    setModelStep('ready')
+  }
+
+  const chooseLocal = () => {
+    setProgress({ text: 'Checking device…', percent: 0 })
+    setModelStep('loading')
+  }
+
   useEffect(() => {
-    localStorage.setItem(MODE_KEY, expandMode)
-    if (expandMode !== 'local') {
-      void unloadLocalModel()
-      return
-    }
+    if (modelStep !== 'loading') return
     let cancelled = false
-    void ensureLocalModel((text) => {
-      if (!cancelled) setLocalStatus(text)
+    void ensureLocalModel((text, percent) => {
+      if (!cancelled) setProgress({ text, percent })
     })
       .then(() => {
-        if (!cancelled) setLocalStatus('Local model ready. English only.')
+        if (cancelled) return
+        setLanguage('english')
+        setExpandMode('local')
+        localStorage.setItem(MODE_KEY, 'local')
+        setModelStep('ready')
       })
       .catch((error: unknown) => {
-        if (!cancelled) setLocalStatus(error instanceof Error ? error.message : 'Could not load the local model.')
+        if (cancelled) return
+        const text = error instanceof Error ? error.message : 'Could not load the local model.'
+        setProgress((current) => ({ ...current, text }))
+        setModelStep('failed')
       })
-    return () => {
-      cancelled = true
-    }
-  }, [expandMode])
+    return () => { cancelled = true }
+  }, [modelStep])
 
   const runExpand = useCallback(
     async (sequence: string) => {
@@ -116,7 +136,6 @@ export default function App() {
                 status: (text) => {
                   if (seq === expandSeq.current) {
                     setStatus(text)
-                    setLocalStatus(text)
                   }
                 },
               })
@@ -138,6 +157,11 @@ export default function App() {
   useEffect(() => {
     if (readout.current) readout.current.scrollLeft = readout.current.scrollWidth
   }, [keys, view])
+
+  useEffect(() => {
+    const element = transcriptRef.current
+    if (element) element.scrollTop = preview ? element.scrollHeight : 0
+  }, [preview, keys])
 
   const speak = useCallback(
     async (text: string) => {
@@ -221,6 +245,10 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (modelOpen) {
+        if (event.key === 'Escape') event.preventDefault()
+        return
+      }
       if (languageOpen) {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -284,6 +312,7 @@ export default function App() {
   }, [
     calibrationOpen,
     gaze.ready,
+    modelOpen,
     languageOpen,
     vocabOpen,
     view,
@@ -308,7 +337,7 @@ export default function App() {
     expandSeq.current++
     setLoading(false)
     setCandidates([])
-    if (view === 'suggestions') setView('keys')
+    setView('keys')
     let stream: MediaStream | undefined
 
     try {
@@ -321,11 +350,23 @@ export default function App() {
         recorder.stream.getTracks().forEach((track) => track.stop())
         recorderRef.current = null
       }
+      recorder.start()
+      const live = startLiveSpeech(
+        stream,
+        language,
+        (words, code) => setPreview({ words, code }),
+        () => {
+          setPreview(null)
+          setStatus('Live text unavailable. Stop to transcribe the recording.')
+        },
+      )
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunks.push(event.data)
       }
       recorder.onerror = () => {
         recorder.onstop = null
+        live.cancel()
+        setPreview(null)
         finishRecording()
         listenInProgress.current = false
         setMicState('idle')
@@ -337,7 +378,7 @@ export default function App() {
         const blob = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type })
         setStatus('Processing speech…')
         try {
-          const result = await transcribePartner(blob, language)
+          const result = (await live.finish()) ?? await transcribePartner(blob, language)
           if (result.transcript.trim()) {
             const detected = LANGUAGES.find((item) => item.code === result.language_code)
             if (!detected) throw new Error('Language unknown. Record again.')
@@ -349,11 +390,11 @@ export default function App() {
         } catch (error) {
           setStatus(error instanceof Error ? error.message : 'Transcription failed')
         } finally {
+          setPreview(null)
           listenInProgress.current = false
           setMicState('idle')
         }
       }
-      recorder.start()
       recorderRef.current = recorder
       stopTimer = window.setTimeout(() => {
         if (recorder.state === 'recording') recorder.stop()
@@ -385,6 +426,15 @@ export default function App() {
   return (
     <div className="app">
       <div className="gaze-dot" ref={gaze.dot} hidden aria-hidden="true" />
+      {modelOpen && (
+        <ModelPicker
+          mode={expandMode}
+          step={modelStep}
+          progress={progress}
+          onHosted={chooseHosted}
+          onLocal={chooseLocal}
+        />
+      )}
       <header className="topbar">
         <h1>Iksha</h1>
         <div className="header-actions">
@@ -444,6 +494,7 @@ export default function App() {
             <span>{gaze.error ? 'Camera off' : calibrated ? 'Recalibrate' : 'Calibrate gaze'}</span>
           </button>
           <button
+            disabled={micBusy}
             onClick={() => {
               expandSeq.current++
               setView(view === 'settings' ? 'keys' : 'settings')
@@ -454,20 +505,19 @@ export default function App() {
         </div>
       </header>
       <div className="keys-readout" aria-live="polite">
-        <span ref={readout}>
-          {keys ||
-            (view === 'keys'
-              ? 'Choose a group, then a letter'
-              : view === 'settings'
-                ? 'Settings'
-                : 'Quick phrases')}
-        </span>
-        {spellMode && <small>Space ends word</small>}
+        {view === 'settings' ? (
+          <h2>Settings</h2>
+        ) : transcript && !keys ? (
+          <div ref={transcriptRef} className="transcript" lang={preview?.code ?? selectedLanguage.code}>{transcript}</div>
+        ) : (
+          <span ref={readout}>{keys || (view === 'keys' ? 'Choose a group, then a letter' : 'Quick phrases')}</span>
+        )}
+        {spellMode && view === 'keys' && <small>Space ends word</small>}
       </div>
+      {transcript && keys && <div ref={transcriptRef} className="transcript" lang={preview?.code ?? selectedLanguage.code}>{transcript}</div>}
       <div className="status" role="status">
         {partnerLanguage && <strong className="reply-language">Voice · {partnerLanguage.label}</strong>}
         {status ||
-          (partnerLanguage && partner) ||
           gaze.error ||
           (started && !gaze.ready
             ? 'Waiting for camera…'
@@ -476,16 +526,19 @@ export default function App() {
               : view === 'keys'
                 ? keys
                   ? 'More → Expand for suggestions'
-                  : 'Try HI · FGHIJ → H, then FGHIJ → I'
+                  : transcript
+                    ? 'Choose a group, then a letter'
+                    : 'Try HI · FGHIJ → H, then FGHIJ → I'
                 : view === 'settings'
                   ? 'Gaze selection is off in settings.'
                   : 'Choose a phrase to speak')}
       </div>
       {view === 'settings' && (
         <div className="settings">
-          <label className="dwell-control">
-            Dwell {dwellMs} ms
+          <section>
+            <label htmlFor="dwell">Gaze dwell time <output>{dwellMs} ms</output></label>
             <input
+              id="dwell"
               type="range"
               min={600}
               max={1500}
@@ -493,60 +546,49 @@ export default function App() {
               value={dwellMs}
               onChange={(event) => setDwellMs(Number(event.target.value))}
             />
-          </label>
-          <section className="expand-mode" aria-label="Suggestion source">
-            <span className="keys-label">Suggestions</span>
+            <p>Look at a key for this long to select it.</p>
+          </section>
+          <section aria-label="Suggestion source">
+            <h3>Suggestions</h3>
             <div className="expand-mode-buttons">
               <button
                 type="button"
                 aria-pressed={expandMode === 'hosted'}
-                onClick={() => {
-                  setExpandMode('hosted')
-                  setLocalStatus('')
-                }}
+                onClick={chooseHosted}
               >
                 Hosted API
               </button>
               <button
                 type="button"
                 aria-pressed={expandMode === 'local'}
-                onClick={() => {
-                  setExpandMode('local')
-                  setLocalStatus('Preparing local model…')
-                }}
+                onClick={() => { if (expandMode !== 'local') chooseLocal() }}
               >
                 Local model
               </button>
             </div>
-            <p>
-              Hosted API is the default. Local model downloads the 1.55 GB English GGUF from Hugging Face once, keeps it
-              in this browser, and expands initials on this device. The trained file is English-only.
-            </p>
-            {expandMode === 'local' && <p role="status">{localStatus || 'Preparing local model…'}</p>}
+            <p>Local mode downloads a 1.55 GB English model once and stores it in this browser.</p>
+            {expandMode === 'local' && <p role="status">Local model ready. English only.</p>}
           </section>
-          <section className="context">
-            <label className="partner-field">
-              Partner · next reply only
-              <input
-                disabled={micBusy}
-                value={partner}
-                onChange={(event) => setPartner(event.target.value)}
-                placeholder="What the other person said"
-              />
-            </label>
-            <button type="button" onClick={() => setVocabOpen(true)}>
-              Personal vocabulary
-            </button>
+          <section>
+            <label htmlFor="partner">Partner · next reply only</label>
+            <input
+              id="partner"
+              disabled={micBusy}
+              value={partner}
+              onChange={(event) => setPartner(event.target.value)}
+              placeholder="What the other person said"
+            />
+            <p>Use push to talk or type the words here.</p>
           </section>
-
-          <section className="said">
-            <div>
-              <span className="keys-label">Already said</span>
-              <p>{alreadySaid.length ? alreadySaid.join(' · ') : 'Nothing spoken yet'}</p>
+          <section>
+            <h3>Already said</h3>
+            <p>{alreadySaid.length ? alreadySaid.join(' · ') : 'Nothing spoken yet'}</p>
+            <div className="turn-actions">
+              <button type="button" onClick={() => setVocabOpen(true)}>Personal vocabulary</button>
+              <button type="button" disabled={micBusy} onClick={() => setTurn(emptyConversation())}>
+                Reset turn
+              </button>
             </div>
-            <button type="button" disabled={micBusy} onClick={() => setTurn(emptyConversation())}>
-              Reset turn
-            </button>
           </section>
         </div>
       )}
