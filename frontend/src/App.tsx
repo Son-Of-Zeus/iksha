@@ -6,6 +6,7 @@ import { LanguagePicker } from './components/LanguagePicker'
 import { VocabularyDrawer } from './components/VocabularyDrawer'
 import { useWebGazer } from './hooks/useWebGazer'
 import { expandKeys, speakText, transcribePartner } from './lib/api'
+import { ensureLocalModel, expandLocal, unloadLocalModel, type ExpandMode } from './lib/localExpand'
 import { LANGUAGES, QUICK_PHRASES, languageOption } from './lib/phrases'
 import type { Candidate, LanguageMode } from './lib/types'
 import type { Point } from './lib/calibration'
@@ -13,6 +14,7 @@ import { afterSpeech, emptyConversation, expansionInput } from './lib/conversati
 import './App.css'
 
 const VOCAB_KEY = 'iksha.vocabulary'
+const MODE_KEY = 'iksha.expandMode'
 // Leave time for the recorder to stop before Sarvam's 30-second REST limit.
 const RECORDING_LIMIT_MS = 29_000
 
@@ -25,6 +27,10 @@ function loadVocabulary(): string[] {
   } catch {
     return []
   }
+}
+
+function loadExpandMode(): ExpandMode {
+  return localStorage.getItem(MODE_KEY) === 'local' ? 'local' : 'hosted'
 }
 
 export default function App() {
@@ -55,6 +61,8 @@ export default function App() {
   const partnerLanguage = turn.partnerLanguage && languageOption(turn.partnerLanguage)
   const [languageOpen, setLanguageOpen] = useState(false)
   const selectedLanguage = languageOption(language)
+  const [expandMode, setExpandMode] = useState<ExpandMode>(loadExpandMode)
+  const [localStatus, setLocalStatus] = useState('')
 
   const recorderRef = useRef<MediaRecorder | null>(null)
   const listenInProgress = useRef(false)
@@ -63,6 +71,27 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(VOCAB_KEY, JSON.stringify(vocabulary))
   }, [vocabulary])
+
+  useEffect(() => {
+    localStorage.setItem(MODE_KEY, expandMode)
+    if (expandMode !== 'local') {
+      void unloadLocalModel()
+      return
+    }
+    let cancelled = false
+    void ensureLocalModel((text) => {
+      if (!cancelled) setLocalStatus(text)
+    })
+      .then(() => {
+        if (!cancelled) setLocalStatus('Local model ready. English only.')
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLocalStatus(error instanceof Error ? error.message : 'Could not load the local model.')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [expandMode])
 
   const runExpand = useCallback(
     async (sequence: string) => {
@@ -75,13 +104,26 @@ export default function App() {
       setLoading(true)
       setStatus('')
       try {
-        const result = await expandKeys({
+        const input = {
           ...expansionInput(turn, trimmed, spelledFirstWord.current),
           vocabulary,
           language,
-        })
+        }
+        const result =
+          expandMode === 'local'
+            ? await expandLocal({
+                ...input,
+                status: (text) => {
+                  if (seq === expandSeq.current) {
+                    setStatus(text)
+                    setLocalStatus(text)
+                  }
+                },
+              })
+            : await expandKeys(input)
         if (seq !== expandSeq.current) return
         setCandidates(result.candidates.slice(0, 3))
+        if (expandMode === 'local') setStatus('')
       } catch (error) {
         if (seq !== expandSeq.current) return
         setCandidates([])
@@ -90,7 +132,7 @@ export default function App() {
         if (seq === expandSeq.current) setLoading(false)
       }
     },
-    [turn, language, vocabulary],
+    [turn, language, vocabulary, expandMode],
   )
 
   useEffect(() => {
@@ -452,6 +494,36 @@ export default function App() {
               onChange={(event) => setDwellMs(Number(event.target.value))}
             />
           </label>
+          <section className="expand-mode" aria-label="Suggestion source">
+            <span className="keys-label">Suggestions</span>
+            <div className="expand-mode-buttons">
+              <button
+                type="button"
+                aria-pressed={expandMode === 'hosted'}
+                onClick={() => {
+                  setExpandMode('hosted')
+                  setLocalStatus('')
+                }}
+              >
+                Hosted API
+              </button>
+              <button
+                type="button"
+                aria-pressed={expandMode === 'local'}
+                onClick={() => {
+                  setExpandMode('local')
+                  setLocalStatus('Preparing local model…')
+                }}
+              >
+                Local model
+              </button>
+            </div>
+            <p>
+              Hosted API is the default. Local model downloads the 1.55 GB English GGUF from Hugging Face once, keeps it
+              in this browser, and expands initials on this device. The trained file is English-only.
+            </p>
+            {expandMode === 'local' && <p role="status">{localStatus || 'Preparing local model…'}</p>}
+          </section>
           <section className="context">
             <label className="partner-field">
               Partner · next reply only

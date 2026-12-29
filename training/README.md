@@ -4,7 +4,7 @@
 
 Each letter on an eye-gaze keyboard takes a deliberate pause. Iksha aims to reduce those pauses by expanding initials into a complete reply. We’re testing whether a small model can do this in the browser, so that typed keys and conversation context can stay on the device.
 
-**Status on 28 December 2026** — We completed the English pilots and launched full fine-tuning on 285,120 examples. The live app still uses hosted models. Browser inference and offline speech are separate tasks.
+**Status on 29 December 2026** — The English full fine-tune is quantized to Q4_K_M and published as [Son-Of-Zeus/iksha-local](https://huggingface.co/Son-Of-Zeus/iksha-local). The main app keeps hosted suggestions as the default. Settings → Local model downloads `iksha-en-Q4_K_M.gguf` once from Hugging Face, keeps that one file in the site’s browser cache, and expands English initials on the device. The trained file is English-only. Offline speech is still a separate task.
 
 ## What the model sees
 
@@ -60,7 +60,7 @@ We kept the V2 prompt and started again from the original Sarvam-1 weights. We u
 | Schedule | 134 warmup steps, then cosine decay |
 | Checkpoints | Every 1,000 steps, retaining the latest two |
 
-The next step is to compare both training sizes on the same 1,000 prompts. Before browser integration, we also need to measure accuracy after 4-bit quantization, download size, memory use and time to first suggestion.
+The full run is compared with the 10,000-example V2 pilot on the same 1,000 prompts in the saved benchmark files. The browser app can load the published Q4_K_M file from Hugging Face. That local path is English-only.
 
 ## Training pipeline
 

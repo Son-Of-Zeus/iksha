@@ -315,6 +315,20 @@ h1 { font-size: 1.5rem; font-weight: 750; }
 .primary .dwell-fill { background: #694700; }
 .settings { display: grid; gap: 16px; overflow: auto; }
 .dwell-control input { max-width: 360px; accent-color: var(--accent); }
+.expand-mode { display: grid; gap: 8px; }
+.expand-mode-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.expand-mode-buttons button {
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 16px;
+  min-height: 52px;
+}
+.expand-mode-buttons button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: #314454;
+}
+.expand-mode p { margin: 0; color: var(--muted); }
 .candidate, .quick-btn { min-height: 0; overflow: auto; }
 @media (max-width: 650px) {
   .header-actions { gap: 5px; }

@@ -4,7 +4,7 @@
 
 Iksha is an augmentative and alternative communication (AAC) app for people who use eye gaze or a keyboard to communicate. Enter the first letter of each word. Iksha suggests up to three sentences in 10 Indian languages and English. Select one to speak it aloud.
 
-The live app uses Sarvam’s hosted models. We’re also fine-tuning [Sarvam-1 for offline use in the browser](training/README.md), starting with English sentence suggestions.
+The live app uses Sarvam’s hosted models by default. Settings can switch suggestions to a local model that downloads once from [Hugging Face](https://huggingface.co/Son-Of-Zeus/iksha-local) and then runs in the browser. The current local file is an English proof of concept. The same local path can be extended to the other Iksha languages. See [the training notes](training/README.md).
 
 ## How to use Iksha
 
@@ -18,6 +18,16 @@ You can start with a mouse or physical keyboard. You only need the camera for ga
 4. Select **मुझे पानी चाहिए** if it appears. Iksha speaks the sentence and clears the letters.
 
 If no suggestion fits, select **Back to keyboard** to edit your letters. To speak a ready-made reply without typing, select **More → Phrases**, then select a phrase.
+
+### Use the local model
+
+1. Open **Settings**.
+2. Select **Local model**. The first time, Chrome downloads `iksha-en-Q4_K_M.gguf` (1.55 GB) once from Hugging Face and stores it in this site’s browser cache. Later visits reuse that same file.
+3. Select **English** as the language. This local file is an English proof of concept. It does not expand Hindi, Tamil, or the other app languages yet. Local models can be extended to those languages later.
+4. Enter initials and select **More → Expand**. Suggestions stay on this device.
+5. Select **Hosted API** to return to the default Sarvam suggestions.
+
+Speech and partner transcription still use the hosted Sarvam APIs. Hosted mode still supports all of the languages in the picker.
 
 ### Calibrate gaze
 
@@ -93,8 +103,8 @@ Iksha is an augmentative and alternative communication (AAC) project for the Ope
 
 1. Saaras transcribes the recording and detects the language. Mayura translates the question into your language if needed.
 2. The user enters initials, or a spelled hint word after a miss, with webcam gaze dwell (WebGazer.js) or the physical keyboard.
-3. `sarvam-105b-conversations` proposes 8-10 candidate sentences from the keys plus partner context, earlier replies, and personal vocabulary.
-4. An Indic phonetic filter keeps candidates whose romanization matches the keys, allowing fuzzy spellings such as t/th/d.
+3. By default, `sarvam-105b-conversations` proposes 8-10 candidate sentences from the keys plus partner context, earlier replies, and personal vocabulary. Settings → Local model instead downloads the Q4_K_M GGUF from [Son-Of-Zeus/iksha-local](https://huggingface.co/Son-Of-Zeus/iksha-local), caches it in the browser, and generates up to 3 suggestions on the device. The published local file is an English proof of concept. The same local-model path can be extended to the other Iksha languages.
+4. An Indic phonetic filter keeps candidates whose romanization matches the keys, allowing fuzzy spellings such as t/th/d. Local mode uses English grammar constraints instead of that hosted filter.
 5. Sarvam Prism ranks the survivors in one choice call. Only the top 3 candidates are shown.
 6. Mayura translates the selected reply if needed. Sarvam TTS speaks it in the partner’s language.
 
@@ -107,10 +117,12 @@ Push to talk -> POST /api/stt -> Saaras -> Mayura if needed -> Partner context
 WebGazer grouped dwell grid + physical keyboard -> Keys
 Personal vocabulary + Already said -------------+
                                                 v
-                         POST /api/expand
+                         Settings: Hosted API (default) or Local model
+                         Hosted: POST /api/expand
                          sarvam-105b-conversations (8-10 candidates)
                          Indic phonetic key filter
                          sarvam-prism choice reranker
+                         Local: Hugging Face GGUF → browser cache → WebGPU
                          top 3 candidates
                                                 v
                          3 dwell cards -> POST /api/tts -> Mayura if needed -> Sarvam TTS -> speaker
@@ -167,6 +179,8 @@ npm run dev
 ```
 
 Open http://localhost:5173. The Vite dev server proxies `/api` to http://localhost:8000.
+
+Local model mode needs Chrome with WebGPU. The first local run downloads the GGUF once from `https://huggingface.co/Son-Of-Zeus/iksha-local/resolve/main/iksha-en-Q4_K_M.gguf` and stores it in this site’s browser cache. Later local runs reuse that cache. The current trained file is an English proof of concept and can be extended to the other app languages.
 
 If `SARVAM_API_KEY` is missing, Sarvam routes return HTTP 503.
 
