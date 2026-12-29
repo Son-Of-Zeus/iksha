@@ -74,7 +74,7 @@ Use **Pause gaze** to take a break. Select **Resume gaze** to continue. Gaze sel
 ### Reply to a partner
 
 1. Select your language. On the home screen, select **Push to talk** and allow microphone access.
-2. Select **Stop** when the other person finishes. Recording stops automatically after 29 seconds.
+2. The header shows words in the spoken language as Sarvam detects them. Select **Stop** to finish. Recording stops automatically after 29 seconds. If the languages differ, Iksha translates the final text after recording stops.
 3. Check the voice language and the question. To correct the text, open **Settings → Partner · next reply only**.
 4. Enter your initials and select **More → Expand**, or choose a quick phrase.
 5. Select a reply in your language. Iksha speaks it in the detected language and saves your original reply in **Already said**.
@@ -119,7 +119,7 @@ Mayura / Translate is not part of v1. There is no mouse-dwell cursor mode. Gaze 
 ### Architecture
 
 ```
-Push to talk -> POST /api/stt -> Saaras -> Mayura if needed -> Partner context
+Push to talk -> WebSocket /api/stt/live -> Saaras -> Mayura if needed -> Partner context
 WebGazer grouped dwell grid + physical keyboard -> Keys
 Personal vocabulary + Already said -------------+
                                                 v
@@ -220,6 +220,7 @@ npm run build
 ### API
 
 - `GET /api/health`
+- `WebSocket /api/stt/live?display_language=hindi` sends 16 kHz mono PCM (linear16) through FastAPI to [Saaras v4 realtime](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/realtime-streaming). Each preview replaces the previous text. The client sends `stop` to request the final transcript and translation. The server holds the API key. Enable WebSocket upgrades on the proxy. If streaming fails, the browser sends the recorded clip to `POST /api/stt` after Stop. Only Sarvam transcribes and synthesizes speech. The browser records and plays audio.
 - `POST /api/stt` accepts a multipart `file` and an optional `language_code`. It calls Saaras v4 in transcribe mode and returns the transcript, request ID, and detected language details. The REST limit is 30 seconds. [Sarvam STT API reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe)
 - `POST /api/expand` -> `POST https://api.sarvam.ai/v2/chat/completions` then `POST https://api.sarvam.ai/v2/systemone`
 - `POST /api/stt` with `display_language` and `POST /api/tts` with `target_language` use [Sarvam Translate](https://docs.sarvam.ai/api-reference/text/translate-text) when language codes differ. Both fields accept Iksha language modes. The STT response keeps the detected language code. Mayura v1 accepts up to 1,000 characters per translation.
